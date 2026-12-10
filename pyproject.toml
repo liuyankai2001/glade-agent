@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.2",
+    "sqlalchemy>=2.1.10",
 ]
 
 [[tool.uv.index]]
