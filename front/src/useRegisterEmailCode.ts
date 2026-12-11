@@ -82,7 +82,7 @@ async function sendEmailCode(email: string): Promise<CodeResponse> {
     return { status_code: 422, message: "请输入有效的邮箱地址。", retry_after_seconds: 0 };
   }
 
-  if (!response.ok) {
+  if (!response.ok && response.status !== 429) {
     throw new Error("Email code request failed");
   }
 
@@ -160,6 +160,7 @@ export function useRegisterEmailCode() {
 
   return {
     email: draft.email,
+    normalizedEmail: email,
     setEmail,
     requestCode,
     isSending,

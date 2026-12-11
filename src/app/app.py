@@ -1,10 +1,15 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.common.config.settings import get_settings
 from src.app.routers import auth
 
 app = FastAPI()
+
+
+
 
 app.include_router(auth.router)
 

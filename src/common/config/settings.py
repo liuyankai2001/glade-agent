@@ -9,7 +9,7 @@ ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
 class Settings(BaseSettings):
     database_url:str
-    jwt_secret:str = Field("ecommerce-secret",description="jwt加密的密钥")
+    jwt_secret:str = Field(description="jwt加密的密钥")
     jwt_algorithm:str = Field("HS256")
     api_host:str = Field("0.0.0.0",description="访问域名限制")
     api_port:int = Field(8000,description="访问域名限制")
@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     smtp_username:str = Field("lyank01@163.com")
     smtp_password:str
     cooldown_seconds:int = Field(60,description="邮件发送间隔")
+    verification_code_expired:int = Field(300,description="验证码有效时间")
+
+    access_token_ttl_minutes: int = Field(15, gt=0)
+    refresh_token_ttl_days: int = Field(7, gt=0)
 
 @lru_cache
 def get_settings():

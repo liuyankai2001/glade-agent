@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { readAuthSession, useRegisterEmailCode, writeAuthSession } from "./useRegisterEmailCode";
 
 const authLabels = {
@@ -9,15 +9,62 @@ const authLabels = {
 type AuthMode = keyof typeof authLabels;
 type FieldName = "username" | "email" | "emailCode" | "password" | "confirmPassword";
 type FieldErrors = Partial<Record<FieldName, string>>;
+type RegistrationResponse = {
+  access_token?: string | null;
+  message?: string;
+  detail?: { msg?: string }[];
+};
 
 const robotUrl = `${import.meta.env.BASE_URL}glade-robot.webp`;
 const authModeKey = "glade.auth.mode";
+const registrationFailure = "注册暂时失败，请稍后重试。";
 
 export function AuthPage() {
   const [mode, setMode] = useState<AuthMode>(() =>
     readAuthSession(authModeKey) === "register" ? "register" : "login",
   );
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [sessionCheck, setSessionCheck] = useState<"checking" | "restored" | "no-session" | "failed">("checking");
+  const [isRegistering, setIsRegistering] = useState(false);
   const emailCode = useRegisterEmailCode();
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function restoreSession() {
+      try {
+        const response = await fetch("/api/auth/refresh", {
+          method: "POST",
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        if (response.status === 401) {
+          setMode("login");
+          writeAuthSession(authModeKey, "login");
+          setSessionCheck("no-session");
+          return;
+        }
+
+        if (response.status !== 200) throw new Error("Session refresh failed");
+
+        const { access_token }: { access_token?: unknown } = await response.json();
+        if (controller.signal.aborted) return;
+        if (typeof access_token !== "string" || !access_token.trim()) {
+          throw new Error("Invalid session refresh response");
+        }
+
+        setAccessToken(access_token);
+        setSessionCheck("restored");
+      } catch {
+        if (!controller.signal.aborted) setSessionCheck("failed");
+      }
+    }
+
+    void restoreSession();
+    return () => controller.abort();
+  }, []);
 
   function changeMode(option: AuthMode) {
     setMode(option);
@@ -32,20 +79,41 @@ export function AuthPage() {
           GLADE
         </h1>
 
-        <div className="auth-tabs" role="group" aria-label="账户操作">
-          {(["login", "register"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={mode === option}
-              onClick={() => changeMode(option)}
-            >
-              {authLabels[option]}
-            </button>
-          ))}
-        </div>
+        {sessionCheck === "checking" ? (
+          <p className="auth-feedback auth-status" role="status">正在检查登录状态…</p>
+        ) : accessToken ? (
+          <p className="auth-feedback auth-status" role="status">
+            {sessionCheck === "restored" ? "已登录。" : "注册成功，已登录。"}
+          </p>
+        ) : (
+          <>
+            {sessionCheck === "failed" && (
+              <p className="auth-feedback" role="alert">恢复登录失败，请刷新页面重试。</p>
+            )}
+            <div className="auth-tabs" role="group" aria-label="账户操作">
+              {(["login", "register"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={mode === option}
+                  disabled={isRegistering}
+                  onClick={() => changeMode(option)}
+                >
+                  {authLabels[option]}
+                </button>
+              ))}
+            </div>
 
-        <AuthForm key={mode} mode={mode} emailCode={emailCode} />
+            <AuthForm
+              key={mode}
+              mode={mode}
+              emailCode={emailCode}
+              isRegistering={isRegistering}
+              onRegistering={setIsRegistering}
+              onRegistered={setAccessToken}
+            />
+          </>
+        )}
       </section>
     </main>
   );
@@ -60,7 +128,13 @@ function getEmailError(email: HTMLInputElement) {
   }
 }
 
-function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<typeof useRegisterEmailCode> }) {
+function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered }: {
+  mode: AuthMode;
+  emailCode: ReturnType<typeof useRegisterEmailCode>;
+  isRegistering: boolean;
+  onRegistering: (registering: boolean) => void;
+  onRegistered: (accessToken: string) => void;
+}) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [status, setStatus] = useState("");
   const action = authLabels[mode];
@@ -101,13 +175,15 @@ function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<t
     void emailCode.requestCode();
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isRegistering) return;
 
     const { elements } = event.currentTarget;
     const username = elements.namedItem("username") as HTMLInputElement;
     const password = elements.namedItem("password") as HTMLInputElement;
     const confirmation = elements.namedItem("confirmPassword") as HTMLInputElement | null;
+    const verificationCode = (elements.namedItem("emailCode") as HTMLInputElement | null)?.value.trim() ?? "";
     const next: FieldErrors = {};
 
     if (!username.value.trim()) {
@@ -116,13 +192,12 @@ function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<t
 
     if (isRegister) {
       const email = elements.namedItem("email") as HTMLInputElement;
-      const emailCode = elements.namedItem("emailCode") as HTMLInputElement;
       const emailError = getEmailError(email);
 
       if (emailError) {
         next.email = emailError;
       }
-      if (!emailCode.value.trim()) {
+      if (!verificationCode) {
         next.emailCode = "请输入邮箱验证码。";
       }
     }
@@ -145,13 +220,48 @@ function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<t
       return;
     }
 
-    setStatus(`${action}服务尚未接入。`);
+    if (!isRegister) {
+      setStatus(`${action}服务尚未接入。`);
+      return;
+    }
+
+    onRegistering(true);
+    setStatus("");
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: username.value,
+          email: emailCode.normalizedEmail,
+          email_code: verificationCode,
+          password: password.value,
+        }),
+      });
+      const result: RegistrationResponse | null = await response.json();
+
+      if (response.status === 201) {
+        if (typeof result?.access_token !== "string" || !result.access_token.trim()) {
+          throw new Error("Invalid registration response");
+        }
+        onRegistered(result.access_token);
+        return;
+      }
+
+      const message = result?.message ?? result?.detail?.[0]?.msg;
+      setStatus(typeof message === "string" && message ? message : registrationFailure);
+    } catch {
+      setStatus(registrationFailure);
+    } finally {
+      onRegistering(false);
+    }
   }
 
   return (
     <form
       className="auth-form"
       aria-label={action}
+      aria-busy={isRegistering}
       method="post"
       noValidate
       onInput={handleInput}
@@ -188,7 +298,7 @@ function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<t
                 className="auth-request-code"
                 type="button"
                 aria-controls="auth-emailCode"
-                disabled={emailCode.isSending || emailCode.secondsRemaining > 0}
+                disabled={isRegistering || emailCode.isSending || emailCode.secondsRemaining > 0}
                 onClick={handleCodeRequest}
               >
                 {codeButtonLabel}
@@ -221,9 +331,11 @@ function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<t
         </label>
       )}
 
-      <button className="auth-submit" type="submit">{action}</button>
+      <button className="auth-submit" type="submit" disabled={isRegistering}>
+        {isRegistering ? "注册中…" : action}
+      </button>
       <p
-        className={`auth-feedback auth-status${codeFeedback?.isError ? " auth-status-error" : ""}`}
+        className={`auth-feedback auth-status${(isRegister && status) || codeFeedback?.isError ? " auth-status-error" : ""}`}
         role="status"
         aria-live="polite"
       >
