@@ -180,9 +180,14 @@ input:focus-visible {
 }
 
 .auth-reveal:hover,
-.auth-request-code:hover,
+.auth-request-code:not(:disabled):hover,
 .auth-tabs button:hover {
   background: var(--hover);
+}
+
+.auth-request-code:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 
 .auth-remember {
@@ -226,6 +231,10 @@ input:focus-visible {
 
 .auth-status {
   color: var(--muted);
+}
+
+.auth-status-error {
+  color: var(--error-text);
 }
 
 .auth-status:empty {

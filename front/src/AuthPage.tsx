@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { readAuthSession, useRegisterEmailCode, writeAuthSession } from "./useRegisterEmailCode";
 
 const authLabels = {
   login: "登录",
@@ -10,9 +11,18 @@ type FieldName = "username" | "email" | "emailCode" | "password" | "confirmPassw
 type FieldErrors = Partial<Record<FieldName, string>>;
 
 const robotUrl = `${import.meta.env.BASE_URL}glade-robot.webp`;
+const authModeKey = "glade.auth.mode";
 
 export function AuthPage() {
-  const [mode, setMode] = useState<AuthMode>("login");
+  const [mode, setMode] = useState<AuthMode>(() =>
+    readAuthSession(authModeKey) === "register" ? "register" : "login",
+  );
+  const emailCode = useRegisterEmailCode();
+
+  function changeMode(option: AuthMode) {
+    setMode(option);
+    writeAuthSession(authModeKey, option);
+  }
 
   return (
     <main className="auth-page">
@@ -28,14 +38,14 @@ export function AuthPage() {
               key={option}
               type="button"
               aria-pressed={mode === option}
-              onClick={() => setMode(option)}
+              onClick={() => changeMode(option)}
             >
               {authLabels[option]}
             </button>
           ))}
         </div>
 
-        <AuthForm key={mode} mode={mode} />
+        <AuthForm key={mode} mode={mode} emailCode={emailCode} />
       </section>
     </main>
   );
@@ -50,11 +60,15 @@ function getEmailError(email: HTMLInputElement) {
   }
 }
 
-function AuthForm({ mode }: { mode: AuthMode }) {
+function AuthForm({ mode, emailCode }: { mode: AuthMode; emailCode: ReturnType<typeof useRegisterEmailCode> }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [status, setStatus] = useState("");
   const action = authLabels[mode];
   const isRegister = mode === "register";
+  const codeFeedback = isRegister && !status ? emailCode.feedback : null;
+  const codeButtonLabel = emailCode.secondsRemaining > 0
+    ? `${emailCode.secondsRemaining} 秒后重发`
+    : emailCode.isSending ? "发送中…" : "获取验证码";
 
   function handleInput(event: FormEvent<HTMLFormElement>) {
     const input = event.target as HTMLInputElement;
@@ -83,7 +97,8 @@ function AuthForm({ mode }: { mode: AuthMode }) {
       return;
     }
 
-    setStatus("邮箱验证码服务尚未接入。");
+    setStatus("");
+    void emailCode.requestCode();
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -159,6 +174,8 @@ function AuthForm({ mode }: { mode: AuthMode }) {
             placeholder="name@example.com"
             autoComplete="email"
             error={errors.email}
+            value={emailCode.email}
+            onValueChange={emailCode.setEmail}
           />
           <AuthField
             name="emailCode"
@@ -171,9 +188,10 @@ function AuthForm({ mode }: { mode: AuthMode }) {
                 className="auth-request-code"
                 type="button"
                 aria-controls="auth-emailCode"
+                disabled={emailCode.isSending || emailCode.secondsRemaining > 0}
                 onClick={handleCodeRequest}
               >
-                获取验证码
+                {codeButtonLabel}
               </button>
             }
           />
@@ -204,8 +222,12 @@ function AuthForm({ mode }: { mode: AuthMode }) {
       )}
 
       <button className="auth-submit" type="submit">{action}</button>
-      <p className="auth-feedback auth-status" role="status" aria-live="polite">
-        {status}
+      <p
+        className={`auth-feedback auth-status${codeFeedback?.isError ? " auth-status-error" : ""}`}
+        role="status"
+        aria-live="polite"
+      >
+        {status || codeFeedback?.message}
       </p>
     </form>
   );
@@ -218,10 +240,12 @@ type AuthFieldProps = {
   autoComplete: string;
   type?: "text" | "email" | "password";
   error?: string;
+  value?: string;
+  onValueChange?: (value: string) => void;
   action?: ReactNode;
 };
 
-function AuthField({ name, label, placeholder, autoComplete, type = "text", error, action }: AuthFieldProps) {
+function AuthField({ name, label, placeholder, autoComplete, type = "text", error, value, onValueChange, action }: AuthFieldProps) {
   const inputId = `auth-${name}`;
   const errorId = `${inputId}-error`;
 
@@ -238,6 +262,8 @@ function AuthField({ name, label, placeholder, autoComplete, type = "text", erro
           autoCorrect="off"
           spellCheck={false}
           placeholder={placeholder}
+          value={value}
+          onChange={onValueChange ? (event) => onValueChange(event.currentTarget.value) : undefined}
           required
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}

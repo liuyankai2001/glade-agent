@@ -1,6 +1,19 @@
-def main():
-    print("Hello from glade-agent!")
+import uvicorn
+
+from src.common.runtime.event_loop import run_async
+from src.common.config.settings import get_settings
+
+async def start_uvicorn():
+    server = uvicorn.Server(
+        config=uvicorn.Config(
+            app="src.app.app:app",
+            host=get_settings().api_host,
+            port=get_settings().api_port,
+            loop="none"
+        )
+    )
+    await server.serve()
 
 
 if __name__ == "__main__":
-    main()
+    run_async(start_uvicorn())

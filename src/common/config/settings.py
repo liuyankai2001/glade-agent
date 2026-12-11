@@ -1,0 +1,33 @@
+from pathlib import Path
+from functools import lru_cache
+from pydantic import Field
+from pydantic_settings import BaseSettings,SettingsConfigDict
+from pathlib import Path
+
+
+ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+class Settings(BaseSettings):
+    database_url:str
+    jwt_secret:str = Field("ecommerce-secret",description="jwt加密的密钥")
+    jwt_algorithm:str = Field("HS256")
+    api_host:str = Field("0.0.0.0",description="访问域名限制")
+    api_port:int = Field(8000,description="访问域名限制")
+    cors_origins:list[str] = Field(["http://localhost:5173","http://127.0.0.1:5173","http://localhost:5174","http://127.0.0.1:5174"],description="请求限制域白名单")
+    # conversation_idle_timeout_minutes:int = Field(30,description="AI模式下的会话超时时间")
+    # message_merge_delay_ms:int = Field(800,description="轮次收集消息的固定时间窗口")
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE,extra="ignore")
+
+    smtp_host:str = Field("smtpdm.aliyun.com")
+    smtp_port:int = Field(465)
+    smtp_username:str = Field("lyank01@163.com")
+    smtp_password:str
+    cooldown_seconds:int = Field(60,description="邮件发送间隔")
+
+@lru_cache
+def get_settings():
+    return Settings() # type:ignore
+
+if __name__ == '__main__':
+    print(ENV_FILE)
