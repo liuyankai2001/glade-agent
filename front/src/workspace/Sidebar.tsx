@@ -21,7 +21,7 @@ export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onC
     <>
       <button className="ws-nav-link" onClick={onCreate}><Plus />新建项目</button>
       <button className="ws-nav-link" onClick={onSearch}><Search />搜索</button>
-      <button className="ws-nav-link" onClick={onLibrary}><Library />我的资料库</button>
+      <button className="ws-nav-link" onClick={onLibrary}><Library />资料库</button>
       <h2 className="ws-nav-title">我的项目</h2>
       {!projects.length && <p className="ws-nav-empty">暂无项目</p>}
       {projects.map((project) => {

@@ -1,19 +1,19 @@
 import { Activity, Box, Check, ClipboardList, FlaskConical, Info, Library, Pencil, Replace } from "lucide-react";
 import { useState } from "react";
 import { Dialog } from "../components/Dialog";
-import { FileChoices, LocalFile } from "../components/Files";
+import { LibraryChoices, LocalFile } from "../components/Files";
 import {
   categories, projectSlots, snapshot,
-  type Attachment, type Project, type ProjectFiles, type ProjectSlot, type Resource,
+  type Attachment, type Project, type ProjectFiles, type ProjectSlot, type ResourceLibraries,
 } from "../types/workspace";
 
 type FileFieldsProps = {
   files: Partial<ProjectFiles>;
-  resources: Resource[];
+  libraries: ResourceLibraries;
   onChange: (slot: ProjectSlot, item: Attachment) => void;
 };
 
-function FileFields({ files, resources, onChange }: FileFieldsProps) {
+function FileFields({ files, libraries, onChange }: FileFieldsProps) {
   const [picker, setPicker] = useState<ProjectSlot | null>(null);
 
   function setFile(slot: ProjectSlot, item: Attachment) {
@@ -47,12 +47,9 @@ function FileFields({ files, resources, onChange }: FileFieldsProps) {
       })}
       {picker && (
         <Dialog title={(files[picker] ? "更换 " : "选择 ") + categories[picker]} onClose={() => setPicker(null)}>
-          <LocalFile onPick={(file) => setFile(picker, { name: file.name, file })} />
-          <h3>我的资料库</h3>
-          <FileChoices items={resources.filter((item) => item.category === picker)}
-            empty="该分类还没有资料，可以从本地选择文件。"
-            onChoose={(item) => setFile(picker, item)} />
+          <LibraryChoices libraries={libraries} category={picker} onChoose={(item) => setFile(picker, item)} />
           <footer className="ws-actions">
+            <LocalFile onPick={(file) => setFile(picker, { name: file.name, file })} />
             <button type="button" className="ws-outline" onClick={() => setPicker(null)}>返回</button>
           </footer>
         </Dialog>
@@ -61,9 +58,9 @@ function FileFields({ files, resources, onChange }: FileFieldsProps) {
   );
 }
 
-export function NewProjectDialog({ defaultName, resources, onCreate, onClose }: {
+export function NewProjectDialog({ defaultName, libraries, onCreate, onClose }: {
   defaultName: string;
-  resources: Resource[];
+  libraries: ResourceLibraries;
   onCreate: (name: string, files: ProjectFiles) => void;
   onClose: () => void;
 }) {
@@ -91,7 +88,7 @@ export function NewProjectDialog({ defaultName, resources, onCreate, onClose }: 
           </button>
         )}
       </div>
-      <FileFields files={files} resources={resources}
+      <FileFields files={files} libraries={libraries}
         onChange={(slot, item) => setFiles((old) => ({ ...old, [slot]: item }))} />
       <p className="ws-hint ws-row"><Info />创建后可在「项目资料」中分别更换。</p>
       <footer className="ws-actions">
@@ -108,10 +105,10 @@ export function NewProjectDialog({ defaultName, resources, onCreate, onClose }: 
 export const panels = { manifest: "设计清单", files: "项目资料", tasks: "任务记录" };
 export type Panel = keyof typeof panels;
 
-export function ProjectDrawer({ project, panel, resources, onChange, onClose }: {
+export function ProjectDrawer({ project, panel, libraries, onChange, onClose }: {
   project: Project;
   panel: Panel;
-  resources: Resource[];
+  libraries: ResourceLibraries;
   onChange: FileFieldsProps["onChange"];
   onClose: () => void;
 }) {
@@ -122,7 +119,7 @@ export function ProjectDrawer({ project, panel, resources, onChange, onClose }: 
         <>
           <h3>项目文件</h3>
           <p className="ws-hint">项目内会话共享，更换只影响当前项目。</p>
-          <FileFields files={project.files} resources={resources} onChange={onChange} />
+          <FileFields files={project.files} libraries={libraries} onChange={onChange} />
         </>
       ) : (
         <div className="ws-empty">

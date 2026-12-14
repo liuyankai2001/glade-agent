@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activeProject, draftKey, initialState, workspaceReducer } from "../src/workspace/workspaceState.ts";
-import { snapshot } from "../src/types/workspace.ts";
+import { libraryItems, personalCopy, snapshot } from "../src/types/workspace.ts";
+import { systemResources } from "../src/library/systemResources.ts";
 
 function attachment(name, content = name) {
   return { name, file: new File([content], name) };
@@ -80,4 +81,67 @@ test("替换和删除资料不影响项目副本，也不误删同名记录", as
   assert.equal(activeProject(updated).files.gem.name, "second-copy.txt");
   assert.equal(activeProject(updated).files.medium, activeProject(state).files.medium);
   assert.equal(updated.projects.find((p) => p.id === "a").files.gem.name, "original.txt");
+});
+
+function systemItem(id, category) {
+  return Object.freeze({
+    ...attachment("同名文件.txt", id), id, category, updatedAt: 1, note: "系统资料说明", pasted: false,
+  });
+}
+
+test("未接入系统资料服务时返回空库，不混入个人资料", () => {
+  const personal = [personalCopy(systemItem("a", "genome"))];
+  const libraries = { personal, system: systemResources };
+  assert.deepEqual(libraryItems(libraries, "system"), []);
+  assert.deepEqual(libraryItems(libraries, "system", "genome"), []);
+  assert.deepEqual(libraryItems(libraries, "personal"), personal);
+});
+
+test("两个来源按相同的分类筛选，未指定分类时可选用整个来源的附件", () => {
+  const system = Object.freeze([systemItem("a", "gem"), systemItem("b", "medium"), systemItem("c", "protein")]);
+  const personal = [personalCopy(system[0])];
+  const libraries = { system, personal };
+  assert.deepEqual(libraryItems(libraries, "system", "gem"), [system[0]]);
+  assert.deepEqual(libraryItems(libraries, "system", "medium"), [system[1]]);
+  assert.deepEqual(libraryItems(libraries, "personal", "medium"), []);
+  assert.deepEqual(libraryItems(libraries, "personal", "gem"), personal);
+  assert.deepEqual(libraryItems(libraries, "system"), system);
+});
+
+test("直接选用系统资料不创建个人记录，项目和会话仅保留文件快照", async () => {
+  const system = [systemItem("model", "gem"), systemItem("document", "genome")];
+  const libraries = { system, personal: [] };
+  const [source] = libraryItems(libraries, "system", "gem");
+  const state = reduce(
+    create("a", source), draft("附件", [snapshot(system[1])]), { type: "send", id: "m1" },
+  );
+  const project = activeProject(state);
+  assert.deepEqual(state.resources, []);
+  assert.deepEqual(project.files.gem, snapshot(source));
+  assert.equal(await project.files.gem.file.text(), "model");
+  assert.deepEqual(project.conversations[0].messages[0].attachments, [snapshot(system[1])]);
+  const changed = workspaceReducer(state, { type: "change-file", slot: "gem", attachment: attachment("替换.txt") });
+  assert.equal(activeProject(changed).files.medium, project.files.medium);
+  assert.equal(await source.file.text(), "model");
+});
+
+test("同一系统资料可重复复制，个人副本改名、替换和删除都不改变原件", async () => {
+  const source = systemItem("original", "protein");
+  const first = personalCopy(source);
+  const second = personalCopy(source);
+  assert.notEqual(first.id, source.id);
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.category, source.category);
+  assert.equal(first.note, source.note);
+  const state = reduce(
+    { type: "save-resource", resource: first },
+    { type: "save-resource", resource: second },
+    { type: "save-resource", resource: { ...first, ...attachment("个人文件.txt", "替换") } },
+  );
+  assert.equal(await state.resources[0].file.text(), "替换");
+  assert.equal(await second.file.text(), "original");
+  assert.equal(source.name, "同名文件.txt");
+  assert.equal(await source.file.text(), "original");
+  const afterDelete = workspaceReducer(state, { type: "delete-resource", id: first.id });
+  assert.deepEqual(afterDelete.resources, [second]);
 });

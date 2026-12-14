@@ -2,7 +2,8 @@ import { Activity, ChevronRight, ClipboardList, Folder } from "lucide-react";
 import { useReducer, useState } from "react";
 import { Shell, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
-import { localId, type Draft } from "../types/workspace";
+import { systemResources } from "../library/systemResources";
+import { localId, type Draft, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
 import { Sidebar, SearchDialog, type Navigate } from "./Sidebar";
@@ -14,6 +15,7 @@ const panelIcons = { manifest: ClipboardList, files: Folder, tasks: Activity };
 
 export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
+  const libraries: ResourceLibraries = { personal: state.resources, system: systemResources };
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [library, setLibrary] = useState(false);
   const [dialog, setDialog] = useState<"create" | "search" | Panel | null>(null);
@@ -40,7 +42,7 @@ export function Workspace(account: Account) {
 
   if (library) {
     return (
-      <LibraryPage account={account} resources={state.resources}
+      <LibraryPage account={account} libraries={libraries}
         onSave={(resource) => dispatch({ type: "save-resource", resource })}
         onDelete={(id) => dispatch({ type: "delete-resource", id })}
         onBack={() => setLibrary(false)} />
@@ -75,7 +77,7 @@ export function Workspace(account: Account) {
         )}
       >
         {project ? (
-          <ChatPanel project={project} resources={state.resources} chat={chat}
+          <ChatPanel project={project} libraries={libraries} chat={chat}
             draft={state.drafts[draftKey(project)] ?? emptyDraft}
             onDraft={(draft) => dispatch({ type: "draft", draft })}
             onSend={() => {
@@ -87,7 +89,7 @@ export function Workspace(account: Account) {
         )}
       </Shell>
       {dialog === "create" ? (
-        <NewProjectDialog defaultName={"项目 " + number} resources={state.resources} onClose={close}
+        <NewProjectDialog defaultName={"项目 " + number} libraries={libraries} onClose={close}
           onCreate={(name, files) => {
             const id = localId();
             dispatch({ type: "create", id, name, files });
@@ -97,7 +99,7 @@ export function Workspace(account: Account) {
       ) : dialog === "search" ? (
         <SearchDialog projects={state.projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
-        <ProjectDrawer project={project} panel={dialog} resources={state.resources} onClose={close}
+        <ProjectDrawer project={project} panel={dialog} libraries={libraries} onClose={close}
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
       )}
     </div>

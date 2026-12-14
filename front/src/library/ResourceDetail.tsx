@@ -1,9 +1,9 @@
-import { FileText, Replace, TextSelect, Trash2 } from "lucide-react";
+import { Copy, FileText, Replace, TextSelect, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "../components/Dialog";
-import { acceptsText, categoryPath, formatSize, type Resource } from "../types/workspace";
+import { acceptsText, categoryPath, formatSize, type LibrarySource, type Resource } from "../types/workspace";
 
-export type ResourceAction = "detail" | "rename" | "replace" | "delete";
+export type ResourceAction = "detail" | "rename" | "replace" | "delete" | "copy";
 
 function TextPreview({ file }: { file: File }) {
   const [text, setText] = useState<string>();
@@ -60,8 +60,9 @@ function TextPreview({ file }: { file: File }) {
   );
 }
 
-export function ResourceDetail({ resource, onClose, onAction }: {
+export function ResourceDetail({ resource, source, onClose, onAction }: {
   resource: Resource;
+  source: LibrarySource;
   onClose: () => void;
   onAction: (action: ResourceAction) => void;
 }) {
@@ -74,14 +75,21 @@ export function ResourceDetail({ resource, onClose, onAction }: {
       </div>
       {showText && <TextPreview file={resource.file} />}
       <dl className="lib-fields">
+        {source === "system" && <><dt>资料来源</dt><dd>系统预置 · 只读</dd></>}
         <dt>所属分类</dt><dd>{categoryPath(resource.category)}</dd>
         <dt>更新时间</dt><dd>{new Date(resource.updatedAt).toLocaleString("zh-CN", { hour12: false })}</dd>
         <dt>备注</dt><dd>{resource.note || "未填写"}</dd>
       </dl>
       <footer className="ws-actions">
-        <button className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
-        <button className="ws-outline" onClick={() => onAction("rename")}>重命名</button>
-        <button className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
+        {source === "system" ? (
+          <button className="ws-primary" onClick={() => onAction("copy")}><Copy />复制到我的资料库</button>
+        ) : (
+          <>
+            <button className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
+            <button className="ws-outline" onClick={() => onAction("rename")}>重命名</button>
+            <button className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
+          </>
+        )}
       </footer>
     </Dialog>
   );

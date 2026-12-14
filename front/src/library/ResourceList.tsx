@@ -1,15 +1,16 @@
-import { Ellipsis, FileJson, FileText, Pencil, Replace, Trash2 } from "lucide-react";
+import { Copy, Ellipsis, FileJson, FileText, Pencil, Replace, Trash2 } from "lucide-react";
 import { Menu } from "../components/Menu";
-import { acceptsText, formatSize, type Resource } from "../types/workspace";
+import { acceptsText, formatSize, type LibrarySource, type Resource } from "../types/workspace";
 import type { ResourceAction } from "./ResourceDetail";
 
 const dateLabel = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
 });
 
-export function ResourceList({ rows, grid, onAction }: {
+export function ResourceList({ rows, grid, source, onAction }: {
   rows: Resource[];
   grid: boolean;
+  source: LibrarySource;
   onAction: (item: Resource, action: ResourceAction) => void;
 }) {
   return (
@@ -37,12 +38,18 @@ export function ResourceList({ rows, grid, onAction }: {
             </time>
             <Menu label={item.name + " 的更多操作"} trigger={<Ellipsis />} align="right" className="ws-icon lib-op">
               <button onClick={inspect}><FileText />查看详情</button>
-              <button onClick={() => onAction(item, "rename")}><Pencil />重命名</button>
-              <button onClick={() => onAction(item, "replace")}>
-                <Replace />{acceptsText(item.category) ? "替换序列" : "替换文件"}
-              </button>
-              <hr />
-              <button className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
+              {source === "system" ? (
+                <button onClick={() => onAction(item, "copy")}><Copy />复制到我的资料库</button>
+              ) : (
+                <>
+                  <button onClick={() => onAction(item, "rename")}><Pencil />重命名</button>
+                  <button onClick={() => onAction(item, "replace")}>
+                    <Replace />{acceptsText(item.category) ? "替换序列" : "替换文件"}
+                  </button>
+                  <hr />
+                  <button className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
+                </>
+              )}
             </Menu>
           </article>
         );

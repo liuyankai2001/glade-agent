@@ -266,6 +266,28 @@
 .ws-search input { border: 0; padding: 0; width: 100%; outline: 0; }
 .ws-search:focus-within { border-color: var(--muted); }
 .ws-search svg { color: var(--muted); width: 16px; }
+.ws-library-tabs {
+  display: flex;
+  flex: none;
+  gap: 22px;
+  border-bottom: 1px solid var(--rule);
+}
+.glade .ws-library-tabs button {
+  min-height: 44px;
+  padding: 0 3px;
+  margin-bottom: -1px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.glade .ws-library-tabs button[aria-selected=true] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ws-dialog .ws-library-tabs { gap: 0; }
+.ws-dialog .ws-library-tabs button { flex: 1; }
+.ws-dialog .ws-library-panel .ws-hint { padding: 18px 0; text-align: center; }
 .ws-results, .ws-choices { margin-top: 12px; display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; }
 .glade .ws-pick { width: 100%; padding: 9px 7px; gap: 11px; justify-content: flex-start; min-height: 46px; }
 .ws-pick svg { color: var(--muted); }

@@ -29,13 +29,21 @@ export function categoryPath(category: Category) {
 }
 
 export type Attachment = Readonly<{ name: string; file: File }>;
-export type Resource = Attachment & {
+export type Resource = Attachment & Readonly<{
   id: string;
   category: Category;
   updatedAt: number;
   note: string;
   pasted: boolean;
-};
+}>;
+export type LibrarySource = "personal" | "system";
+export type ResourceLibraries = Readonly<Record<LibrarySource, readonly Resource[]>>;
+
+export function libraryItems(libraries: ResourceLibraries, source: LibrarySource, category?: Category) {
+  const items = libraries[source];
+  return category === undefined ? items : items.filter((item) => item.category === category);
+}
+
 export type ProjectFiles = Record<ProjectSlot, Attachment>;
 export type Draft = { text: string; attachments: Attachment[] };
 export type Message = Draft & { id: string };
@@ -62,4 +70,9 @@ export function snapshot({ name, file }: Attachment): Attachment {
 let nextId = 0;
 export function localId() {
   return String(++nextId);
+}
+
+export function personalCopy(resource: Resource): Resource {
+  // The record is independent; its immutable File can be shared until replacement.
+  return { ...resource, id: "copy-" + localId(), updatedAt: Date.now() };
 }

@@ -1,6 +1,9 @@
 import { ChevronRight, FileText, Search, Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import { type Attachment, formatSize } from "../types/workspace";
+import { LibraryTabs } from "../library/LibraryTabs";
+import {
+  formatSize, libraryItems, type Attachment, type LibrarySource, type ProjectSlot, type ResourceLibraries,
+} from "../types/workspace";
 
 export function LocalFile({ onPick, label = "本地上传", className = "ws-outline" }: {
   onPick: (file: File) => void;
@@ -22,8 +25,23 @@ export function LocalFile({ onPick, label = "本地上传", className = "ws-outl
   );
 }
 
+export function LibraryChoices({ libraries, category, onChoose }: {
+  libraries: ResourceLibraries;
+  category?: ProjectSlot;
+  onChoose: (item: Attachment) => void;
+}) {
+  const [source, setSource] = useState<LibrarySource>("personal");
+  return (
+    <LibraryTabs source={source} onChange={setSource}>
+      <FileChoices key={source} items={libraryItems(libraries, source, category)}
+        empty={source === "system" ? "暂无系统资料" : category ? "该分类还没有资料，可以从本地选择文件。" : "暂无个人资料"}
+        onChoose={onChoose} />
+    </LibraryTabs>
+  );
+}
+
 export function FileChoices({ items, onChoose, empty = "暂无可选资料" }: {
-  items: Attachment[];
+  items: readonly Attachment[];
   onChoose: (item: Attachment) => void;
   empty?: string;
 }) {

@@ -1,9 +1,9 @@
 import { ArrowUp, FileText, Folder, Library, Paperclip, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "../components/Dialog";
-import { FileChoices } from "../components/Files";
+import { FileChoices, LibraryChoices } from "../components/Files";
 import { Menu } from "../components/Menu";
-import { projectSlots, snapshot, type Attachment, type Conversation, type Draft, type Project, type Resource } from "../types/workspace";
+import { projectSlots, snapshot, type Attachment, type Conversation, type Draft, type Project, type ResourceLibraries } from "../types/workspace";
 
 const robot = `${import.meta.env.BASE_URL}glade-robot.webp`;
 
@@ -19,7 +19,7 @@ export function Welcome({ username, onCreate, onLibrary }: {
       <p>创建项目，集中管理会话、资料和设计清单。</p>
       <div className="ws-row">
         <button className="ws-primary" onClick={onCreate}><Plus />新建项目</button>
-        <button className="ws-outline" onClick={onLibrary}><Library />我的资料库</button>
+        <button className="ws-outline" onClick={onLibrary}><Library />资料库</button>
       </div>
     </section>
   );
@@ -58,9 +58,9 @@ function History({ chat }: { chat: Conversation }) {
   );
 }
 
-export function ChatPanel({ project, resources, chat, draft, onDraft, onSend }: {
+export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: {
   project: Project;
-  resources: Resource[];
+  libraries: ResourceLibraries;
   chat?: Conversation;
   draft: Draft;
   onDraft: (draft: Draft) => void;
@@ -120,16 +120,19 @@ export function ChatPanel({ project, resources, chat, draft, onDraft, onSend }: 
           }} />
           <Menu label="添加附件" trigger={<Plus />} className="ws-attach">
             <button onClick={() => setSource("project")}><Folder />引用项目资料</button>
-            <button onClick={() => setSource("library")}><Library />从我的资料库选择</button>
+            <button onClick={() => setSource("library")}><Library />从资料库选择</button>
             <button onClick={() => local.current?.click()}><Paperclip />本地附件</button>
           </Menu>
           <button className="ws-send" disabled={!ready} aria-label="发送消息" onClick={send}><ArrowUp /></button>
         </div>
       </div>
       {source && (
-        <Dialog title={source === "library" ? "选择个人资料" : "选择项目资料"} onClose={() => setSource(null)}>
-          <FileChoices items={source === "library" ? resources : projectSlots.map((slot) => project.files[slot])}
-            onChoose={(item) => attach([item])} />
+        <Dialog title={source === "library" ? "从资料库选择" : "选择项目资料"} onClose={() => setSource(null)}>
+          {source === "library" ? (
+            <LibraryChoices libraries={libraries} onChoose={(item) => attach([item])} />
+          ) : (
+            <FileChoices items={projectSlots.map((slot) => project.files[slot])} onChoose={(item) => attach([item])} />
+          )}
         </Dialog>
       )}
     </section>
