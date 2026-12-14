@@ -1,0 +1,52 @@
+import { Ellipsis, FileJson, FileText, Pencil, Replace, Trash2 } from "lucide-react";
+import { Menu } from "../components/Menu";
+import { acceptsText, formatSize, type Resource } from "../types/workspace";
+import type { ResourceAction } from "./ResourceDetail";
+
+const dateLabel = new Intl.DateTimeFormat("zh-CN", {
+  month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+});
+
+export function ResourceList({ rows, grid, onAction }: {
+  rows: Resource[];
+  grid: boolean;
+  onAction: (item: Resource, action: ResourceAction) => void;
+}) {
+  return (
+    <div className={grid ? "lib-grid" : "lib-list"}>
+      {!grid && (
+        <div className="lib-columns lib-head">
+          <span>资料名称</span><span>更新时间</span><span className="lib-op">操作</span>
+        </div>
+      )}
+      {rows.map((item) => {
+        const inspect = () => onAction(item, "detail");
+        return (
+          <article key={item.id} className="lib-columns lib-item" onClick={(event) => {
+            if (!(event.target as HTMLElement).closest("button")) inspect();
+          }}>
+            <button className="lib-file" title={item.name} onClick={inspect}>
+              <span className="ws-symbol">{item.file.name.toLowerCase().endsWith(".json") ? <FileJson /> : <FileText />}</span>
+              <span className="ws-copy">
+                <strong>{item.name}</strong>
+                <small>{item.pasted ? "粘贴录入" : item.file.name} · {formatSize(item.file.size)}</small>
+              </span>
+            </button>
+            <time dateTime={new Date(item.updatedAt).toISOString()}>
+              {grid && <span>更新时间</span>}{dateLabel.format(item.updatedAt)}
+            </time>
+            <Menu label={item.name + " 的更多操作"} trigger={<Ellipsis />} align="right" className="ws-icon lib-op">
+              <button onClick={inspect}><FileText />查看详情</button>
+              <button onClick={() => onAction(item, "rename")}><Pencil />重命名</button>
+              <button onClick={() => onAction(item, "replace")}>
+                <Replace />{acceptsText(item.category) ? "替换序列" : "替换文件"}
+              </button>
+              <hr />
+              <button className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
+            </Menu>
+          </article>
+        );
+      })}
+    </div>
+  );
+}

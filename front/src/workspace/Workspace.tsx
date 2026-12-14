@@ -1,0 +1,105 @@
+import { Activity, ChevronRight, ClipboardList, Folder } from "lucide-react";
+import { useReducer, useState } from "react";
+import { Shell, type Account } from "../components/Shell";
+import { LibraryPage } from "../library/LibraryPage";
+import { localId, type Draft } from "../types/workspace";
+import { ChatPanel, Welcome } from "./ChatPanel";
+import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
+import { Sidebar, SearchDialog, type Navigate } from "./Sidebar";
+import { activeProject, draftKey, initialState, workspaceReducer } from "./workspaceState";
+import "./workspace.css";
+
+const emptyDraft: Draft = { text: "", attachments: [] };
+const panelIcons = { manifest: ClipboardList, files: Folder, tasks: Activity };
+
+export function Workspace(account: Account) {
+  const [state, dispatch] = useReducer(workspaceReducer, initialState);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [library, setLibrary] = useState(false);
+  const [dialog, setDialog] = useState<"create" | "search" | Panel | null>(null);
+  const project = activeProject(state);
+  const chat = project?.conversations.find((item) => item.id === project.activeConversation);
+  const close = () => setDialog(null);
+  const create = () => setDialog("create");
+  const openLibrary = () => setLibrary(true);
+
+  const navigate: Navigate = (projectId, conversationId) => {
+    dispatch({ type: "open", projectId, conversationId });
+    setExpanded((old) => new Set(old).add(projectId));
+    close();
+  };
+
+  function toggle(id: string) {
+    setExpanded((old) => {
+      const next = new Set(old);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  if (library) {
+    return (
+      <LibraryPage account={account} resources={state.resources}
+        onSave={(resource) => dispatch({ type: "save-resource", resource })}
+        onDelete={(id) => dispatch({ type: "delete-resource", id })}
+        onBack={() => setLibrary(false)} />
+    );
+  }
+
+  let number = state.projects.length + 1;
+  while (state.projects.some((item) => item.name === "项目 " + number)) number++;
+
+  return (
+    <div className="glade">
+      <Shell account={account}
+        navigation={(hide) => (
+          <Sidebar projects={state.projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
+            onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
+            onSearch={() => { hide(); setDialog("search"); }}
+            onCreate={() => { hide(); create(); }} onLibrary={() => { hide(); openLibrary(); }} />
+        )}
+        breadcrumb={project ? (
+          <>
+            <strong className="ws-cut" title={project.name}>{project.name}</strong><ChevronRight />
+            <span className="ws-cut" title={chat?.title}>{chat?.title ?? "新建会话"}</span>
+          </>
+        ) : <strong className="ws-mobile-brand">GLADE</strong>}
+        actions={project && (
+          <div className="ws-quick">
+            {(Object.keys(panels) as Panel[]).map((key) => {
+              const Icon = panelIcons[key];
+              return <button key={key} onClick={() => setDialog(key)}><Icon />{panels[key]}</button>;
+            })}
+          </div>
+        )}
+      >
+        {project ? (
+          <ChatPanel project={project} resources={state.resources} chat={chat}
+            draft={state.drafts[draftKey(project)] ?? emptyDraft}
+            onDraft={(draft) => dispatch({ type: "draft", draft })}
+            onSend={() => {
+              dispatch({ type: "send", id: localId() });
+              setExpanded((old) => new Set(old).add(project.id));
+            }} />
+        ) : (
+          <Welcome username={account.user.username} onCreate={create} onLibrary={openLibrary} />
+        )}
+      </Shell>
+      {dialog === "create" ? (
+        <NewProjectDialog defaultName={"项目 " + number} resources={state.resources} onClose={close}
+          onCreate={(name, files) => {
+            const id = localId();
+            dispatch({ type: "create", id, name, files });
+            setExpanded(new Set([id]));
+            close();
+          }} />
+      ) : dialog === "search" ? (
+        <SearchDialog projects={state.projects} onNavigate={navigate} onClose={close} />
+      ) : project && dialog && (
+        <ProjectDrawer project={project} panel={dialog} resources={state.resources} onClose={close}
+          onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
+      )}
+    </div>
+  );
+}

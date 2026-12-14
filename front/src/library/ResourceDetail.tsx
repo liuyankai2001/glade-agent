@@ -1,0 +1,88 @@
+import { FileText, Replace, TextSelect, Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Dialog } from "../components/Dialog";
+import { acceptsText, categoryPath, formatSize, type Resource } from "../types/workspace";
+
+export type ResourceAction = "detail" | "rename" | "replace" | "delete";
+
+function TextPreview({ file }: { file: File }) {
+  const [text, setText] = useState<string>();
+  const [error, setError] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  const body = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    file.text().then((value) => {
+      if (!active) return;
+      if (value.includes("\u0000")) setError(true);
+      else setText(value);
+    }, () => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [file]);
+
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || expanded) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [text, expanded]);
+
+  function selectText() {
+    if (!body.current) return;
+    setExpanded(true);
+    const range = document.createRange();
+    range.selectNodeContents(body.current);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  return (
+    <section className="lib-preview">
+      <div className="ws-row ws-spread">
+        <h3>序列内容</h3>
+        {text && <button onClick={selectText}><TextSelect />全选</button>}
+      </div>
+      {error ? <p className="ws-error" role="alert">无法读取正文，请检查文件是否为文本文件。</p>
+        : text === undefined ? <p role="status">正在读取…</p>
+        : <pre className={expanded ? "" : "folded"} ref={body}>{text}</pre>}
+      {long && (
+        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "收起" : "展开全文"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+export function ResourceDetail({ resource, onClose, onAction }: {
+  resource: Resource;
+  onClose: () => void;
+  onAction: (action: ResourceAction) => void;
+}) {
+  const showText = acceptsText(resource.category);
+  return (
+    <Dialog variant="drawer" title={showText ? "序列详情" : "资料详情"} onClose={onClose}>
+      <div className="ws-row lib-info">
+        <span className="ws-symbol"><FileText /></span>
+        <div><strong>{resource.name}</strong><small>{resource.pasted ? "粘贴录入" : resource.file.name} · {formatSize(resource.file.size)}</small></div>
+      </div>
+      {showText && <TextPreview file={resource.file} />}
+      <dl className="lib-fields">
+        <dt>所属分类</dt><dd>{categoryPath(resource.category)}</dd>
+        <dt>更新时间</dt><dd>{new Date(resource.updatedAt).toLocaleString("zh-CN", { hour12: false })}</dd>
+        <dt>备注</dt><dd>{resource.note || "未填写"}</dd>
+      </dl>
+      <footer className="ws-actions">
+        <button className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
+        <button className="ws-outline" onClick={() => onAction("rename")}>重命名</button>
+        <button className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
+      </footer>
+    </Dialog>
+  );
+}

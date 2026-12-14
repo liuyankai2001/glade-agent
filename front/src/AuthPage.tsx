@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { readAuthSession, useRegisterEmailCode, writeAuthSession } from "./useRegisterEmailCode";
+import { Workspace } from "./workspace/Workspace";
+import type { User as CurrentUser } from "./types/workspace";
 
 const authLabels = {
   login: "登录",
@@ -13,11 +15,6 @@ type AuthResponse = {
   access_token?: string | null;
   message?: string;
   detail?: { msg?: string }[];
-};
-type CurrentUser = {
-  id: number;
-  username: string;
-  email: string | null;
 };
 type Session =
   | { status: "checking" }
@@ -153,6 +150,18 @@ export function AuthPage() {
     }
   }
 
+  if (session.status === "authenticated") {
+    return (
+      <Workspace
+        key={session.user.id}
+        user={session.user}
+        onLogout={handleLogout}
+        loggingOut={isSubmitting}
+        logoutFailed={logoutFailed}
+      />
+    );
+  }
+
   return (
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="auth-title">
@@ -165,26 +174,17 @@ export function AuthPage() {
           <p className="auth-feedback auth-status" role="status">
             {session.status === "checking" ? "正在检查登录状态…" : "正在加载用户信息…"}
           </p>
-        ) : session.status === "authenticated" || session.status === "user-error" ? (
+        ) : session.status === "user-error" ? (
           <div className="auth-form">
-            {session.status === "authenticated" ? (
-              <div role="status" style={{ textAlign: "center", overflowWrap: "anywhere" }}>
-                <strong>欢迎你，{session.user.username}</strong>
-                {session.user.email && <p className="auth-feedback auth-status">{session.user.email}</p>}
-              </div>
-            ) : (
-              <>
-                <p className="auth-feedback" role="alert">用户信息加载失败，请重试。</p>
-                <button
-                  className="auth-submit"
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => loadUser(session.accessToken)}
-                >
-                  重新加载
-                </button>
-              </>
-            )}
+            <p className="auth-feedback" role="alert">用户信息加载失败，请重试。</p>
+            <button
+              className="auth-submit"
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => loadUser(session.accessToken)}
+            >
+              重新加载
+            </button>
             <button className="auth-submit" type="button" disabled={isSubmitting} onClick={handleLogout}>
               {isSubmitting ? "正在退出…" : "退出登录"}
             </button>

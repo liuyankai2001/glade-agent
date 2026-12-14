@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/workspace.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "lucide-react": "^1.91.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
