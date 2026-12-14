@@ -9,23 +9,33 @@ const authLabels = {
 type AuthMode = keyof typeof authLabels;
 type FieldName = "username" | "email" | "emailCode" | "password" | "confirmPassword";
 type FieldErrors = Partial<Record<FieldName, string>>;
-type RegistrationResponse = {
+type AuthResponse = {
   access_token?: string | null;
   message?: string;
   detail?: { msg?: string }[];
 };
+type CurrentUser = {
+  id: number;
+  username: string;
+  email: string | null;
+};
+type Session =
+  | { status: "checking" }
+  | { status: "signed-out"; error?: string }
+  | { status: "loading-user"; accessToken: string }
+  | { status: "user-error"; accessToken: string }
+  | { status: "authenticated"; accessToken: string; user: CurrentUser };
 
 const robotUrl = `${import.meta.env.BASE_URL}glade-robot.webp`;
 const authModeKey = "glade.auth.mode";
-const registrationFailure = "注册暂时失败，请稍后重试。";
 
 export function AuthPage() {
   const [mode, setMode] = useState<AuthMode>(() =>
     readAuthSession(authModeKey) === "register" ? "register" : "login",
   );
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [sessionCheck, setSessionCheck] = useState<"checking" | "restored" | "no-session" | "failed">("checking");
-  const [isRegistering, setIsRegistering] = useState(false);
+  const [session, setSession] = useState<Session>({ status: "checking" });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
   const emailCode = useRegisterEmailCode();
 
   useEffect(() => {
@@ -43,7 +53,7 @@ export function AuthPage() {
         if (response.status === 401) {
           setMode("login");
           writeAuthSession(authModeKey, "login");
-          setSessionCheck("no-session");
+          setSession({ status: "signed-out" });
           return;
         }
 
@@ -55,10 +65,11 @@ export function AuthPage() {
           throw new Error("Invalid session refresh response");
         }
 
-        setAccessToken(access_token);
-        setSessionCheck("restored");
+        setSession({ status: "loading-user", accessToken: access_token });
       } catch {
-        if (!controller.signal.aborted) setSessionCheck("failed");
+        if (!controller.signal.aborted) {
+          setSession({ status: "signed-out", error: "恢复登录失败，请刷新页面重试。" });
+        }
       }
     }
 
@@ -66,9 +77,80 @@ export function AuthPage() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (session.status !== "loading-user") return;
+    const { accessToken } = session;
+    const controller = new AbortController();
+
+    async function loadCurrentUser() {
+      try {
+        const response = await fetch("/api/auth/me", {
+          method: "GET",
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        if (response.status === 401) {
+          setMode("login");
+          writeAuthSession(authModeKey, "login");
+          setSession({ status: "signed-out", error: "登录已失效，请重新登录。" });
+          return;
+        }
+        if (response.status !== 200) throw new Error("User request failed");
+
+        const { id, username, email }: Partial<CurrentUser> = await response.json();
+        if (controller.signal.aborted) return;
+        if (
+          typeof id !== "number" ||
+          !Number.isSafeInteger(id) ||
+          id <= 0 ||
+          typeof username !== "string" ||
+          !username.trim() ||
+          (email !== null && typeof email !== "string")
+        ) {
+          throw new Error("Invalid user response");
+        }
+
+        setSession({ status: "authenticated", accessToken, user: { id, username, email } });
+      } catch {
+        if (!controller.signal.aborted) setSession({ status: "user-error", accessToken });
+      }
+    }
+
+    void loadCurrentUser();
+    return () => controller.abort();
+  }, [session]);
+
+  function loadUser(accessToken: string) {
+    setLogoutFailed(false);
+    setSession({ status: "loading-user", accessToken });
+  }
+
   function changeMode(option: AuthMode) {
     setMode(option);
     writeAuthSession(authModeKey, option);
+  }
+
+  async function handleLogout() {
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    setLogoutFailed(false);
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (response.status !== 204) throw new Error("Logout failed");
+
+      setSession({ status: "signed-out" });
+      changeMode("login");
+    } catch {
+      setLogoutFailed(true);
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -79,24 +161,45 @@ export function AuthPage() {
           GLADE
         </h1>
 
-        {sessionCheck === "checking" ? (
-          <p className="auth-feedback auth-status" role="status">正在检查登录状态…</p>
-        ) : accessToken ? (
+        {session.status === "checking" || session.status === "loading-user" ? (
           <p className="auth-feedback auth-status" role="status">
-            {sessionCheck === "restored" ? "已登录。" : "注册成功，已登录。"}
+            {session.status === "checking" ? "正在检查登录状态…" : "正在加载用户信息…"}
           </p>
+        ) : session.status === "authenticated" || session.status === "user-error" ? (
+          <div className="auth-form">
+            {session.status === "authenticated" ? (
+              <div role="status" style={{ textAlign: "center", overflowWrap: "anywhere" }}>
+                <strong>欢迎你，{session.user.username}</strong>
+                {session.user.email && <p className="auth-feedback auth-status">{session.user.email}</p>}
+              </div>
+            ) : (
+              <>
+                <p className="auth-feedback" role="alert">用户信息加载失败，请重试。</p>
+                <button
+                  className="auth-submit"
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => loadUser(session.accessToken)}
+                >
+                  重新加载
+                </button>
+              </>
+            )}
+            <button className="auth-submit" type="button" disabled={isSubmitting} onClick={handleLogout}>
+              {isSubmitting ? "正在退出…" : "退出登录"}
+            </button>
+            {logoutFailed && <p className="auth-feedback" role="alert">退出登录失败，请重试。</p>}
+          </div>
         ) : (
           <>
-            {sessionCheck === "failed" && (
-              <p className="auth-feedback" role="alert">恢复登录失败，请刷新页面重试。</p>
-            )}
+            {session.error && <p className="auth-feedback" role="alert">{session.error}</p>}
             <div className="auth-tabs" role="group" aria-label="账户操作">
               {(["login", "register"] as const).map((option) => (
                 <button
                   key={option}
                   type="button"
                   aria-pressed={mode === option}
-                  disabled={isRegistering}
+                  disabled={isSubmitting}
                   onClick={() => changeMode(option)}
                 >
                   {authLabels[option]}
@@ -108,9 +211,9 @@ export function AuthPage() {
               key={mode}
               mode={mode}
               emailCode={emailCode}
-              isRegistering={isRegistering}
-              onRegistering={setIsRegistering}
-              onRegistered={setAccessToken}
+              isSubmitting={isSubmitting}
+              onSubmitting={setIsSubmitting}
+              onAuthenticated={loadUser}
             />
           </>
         )}
@@ -128,12 +231,12 @@ function getEmailError(email: HTMLInputElement) {
   }
 }
 
-function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered }: {
+function AuthForm({ mode, emailCode, isSubmitting, onSubmitting, onAuthenticated }: {
   mode: AuthMode;
   emailCode: ReturnType<typeof useRegisterEmailCode>;
-  isRegistering: boolean;
-  onRegistering: (registering: boolean) => void;
-  onRegistered: (accessToken: string) => void;
+  isSubmitting: boolean;
+  onSubmitting: (submitting: boolean) => void;
+  onAuthenticated: (accessToken: string) => void;
 }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [status, setStatus] = useState("");
@@ -177,7 +280,7 @@ function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered 
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isRegistering) return;
+    if (isSubmitting) return;
 
     const { elements } = event.currentTarget;
     const username = elements.namedItem("username") as HTMLInputElement;
@@ -220,40 +323,39 @@ function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered 
       return;
     }
 
-    if (!isRegister) {
-      setStatus(`${action}服务尚未接入。`);
-      return;
-    }
+    const credentials = { username: username.value, password: password.value };
+    const rememberMe = elements.namedItem("rememberMe") as HTMLInputElement | null;
+    const payload = isRegister
+      ? { ...credentials, email: emailCode.normalizedEmail, email_code: verificationCode }
+      : { ...credentials, remember_me: rememberMe?.checked ?? false };
+    const successStatus = isRegister ? 201 : 200;
+    const failureMessage = `${action}暂时失败，请稍后重试。`;
 
-    onRegistering(true);
+    onSubmitting(true);
     setStatus("");
     try {
-      const response = await fetch("/api/auth/register", {
+      const response = await fetch(`/api/auth/${mode}`, {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: username.value,
-          email: emailCode.normalizedEmail,
-          email_code: verificationCode,
-          password: password.value,
-        }),
+        body: JSON.stringify(payload),
       });
-      const result: RegistrationResponse | null = await response.json();
+      const result: AuthResponse | null = await response.json();
 
-      if (response.status === 201) {
+      if (response.status === successStatus) {
         if (typeof result?.access_token !== "string" || !result.access_token.trim()) {
-          throw new Error("Invalid registration response");
+          throw new Error("Invalid authentication response");
         }
-        onRegistered(result.access_token);
+        onAuthenticated(result.access_token);
         return;
       }
 
       const message = result?.message ?? result?.detail?.[0]?.msg;
-      setStatus(typeof message === "string" && message ? message : registrationFailure);
+      setStatus(typeof message === "string" && message ? message : failureMessage);
     } catch {
-      setStatus(registrationFailure);
+      setStatus(failureMessage);
     } finally {
-      onRegistering(false);
+      onSubmitting(false);
     }
   }
 
@@ -261,7 +363,7 @@ function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered 
     <form
       className="auth-form"
       aria-label={action}
-      aria-busy={isRegistering}
+      aria-busy={isSubmitting}
       method="post"
       noValidate
       onInput={handleInput}
@@ -298,7 +400,7 @@ function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered 
                 className="auth-request-code"
                 type="button"
                 aria-controls="auth-emailCode"
-                disabled={isRegistering || emailCode.isSending || emailCode.secondsRemaining > 0}
+                disabled={isSubmitting || emailCode.isSending || emailCode.secondsRemaining > 0}
                 onClick={handleCodeRequest}
               >
                 {codeButtonLabel}
@@ -331,11 +433,11 @@ function AuthForm({ mode, emailCode, isRegistering, onRegistering, onRegistered 
         </label>
       )}
 
-      <button className="auth-submit" type="submit" disabled={isRegistering}>
-        {isRegistering ? "注册中…" : action}
+      <button className="auth-submit" type="submit" disabled={isSubmitting}>
+        {isSubmitting ? `${action}中…` : action}
       </button>
       <p
-        className={`auth-feedback auth-status${(isRegister && status) || codeFeedback?.isError ? " auth-status-error" : ""}`}
+        className={`auth-feedback auth-status${status || codeFeedback?.isError ? " auth-status-error" : ""}`}
         role="status"
         aria-live="polite"
       >

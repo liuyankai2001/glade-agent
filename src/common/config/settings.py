@@ -28,6 +28,9 @@ class Settings(BaseSettings):
 
     access_token_ttl_minutes: int = Field(15, gt=0)
     refresh_token_ttl_days: int = Field(7, gt=0)
+    normal_session_ttl_hours: int = Field(
+        8, gt=0, description="普通登录会话有效期（小时）"
+    )
 
 @lru_cache
 def get_settings():

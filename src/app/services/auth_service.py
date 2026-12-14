@@ -7,7 +7,7 @@ from secrets import token_urlsafe
 from pwdlib import PasswordHash
 from psycopg.errors import UniqueViolation
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import select, update,or_
+from sqlalchemy import select, update, or_, delete
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,8 +29,10 @@ from src.common.utils.verification_code_utils import generate_code, retry_after_
 from src.infra.mails.smtp import send_email
 
 password_hasher = PasswordHash.recommended()
+dummy_password_hash = password_hasher.hash(token_urlsafe(32))
 
 class AuthService:
+
 
     def __init__(self, session: AsyncSession):
         self._session = session
@@ -191,7 +193,7 @@ class AuthService:
         if auth_session.expires_at <= now:
             return None
 
-        user:User = await self._session.get(User, auth_session.user_id)
+        user:User|None = await self._session.get(User, auth_session.user_id)
         if user is None or not user.is_active:
             return None
 
@@ -205,3 +207,96 @@ class AuthService:
             user_id=user.id,
             expires_at=expires_at,
         )
+
+    async def login(self,username:str,password:str,remember_me):
+        # 1.根据用户名查询用户
+        async with self._session.begin():
+            stmt = select(User).where(User.username == username)
+            user = await self._session.scalar(stmt)
+            # 2.验证密码是否正确
+            password_hash = user.password if user else dummy_password_hash
+            valid = await to_thread(
+                password_hasher.verify,
+                password,
+                password_hash,
+            )
+
+            # 3.判断账号是否被停用
+            if user is None or not valid or not user.is_active:
+                return None
+            # 4.根据 remember_me 创建登录会话
+            tokens = self._create_login_session(user.id, remember_me)
+
+        # 5.事务提交后返回两个令牌
+        return tokens
+
+    def _create_login_session(self, user_id:int, remember_me:bool):
+        settings = get_settings()
+        now = get_utcnow()
+        # 1. 确定刷新会话的有效期
+        if remember_me:
+            lifetime = timedelta(days=settings.refresh_token_ttl_days)
+        else:
+            lifetime = timedelta(hours=settings.normal_session_ttl_hours)
+
+        # 2. 生成刷新令牌
+        refresh_token = token_urlsafe(32)
+
+        # 3. 保存登录会话
+        self._session.add(
+            AuthSession(
+                user_id=user_id,
+                refresh_token_hash=hash_refresh_token(refresh_token),
+                expires_at=now + lifetime,
+            )
+        )
+
+        # 4. 生成访问令牌
+        access_token = create_access_token(
+            user_id=user_id,
+            expires_at=now + timedelta(
+                minutes=settings.access_token_ttl_minutes
+            ),
+        )
+        return access_token, refresh_token
+
+    async def get_current_user(self, access_token: str) -> User|None:
+        settings = get_settings()
+        try:
+            payload = jwt.decode(
+                access_token,
+                settings.jwt_secret,
+                algorithms=[settings.jwt_algorithm],
+                options={"require": ["sub", "exp"]},
+            )
+
+            # 2. 获取用户 ID
+            user_id = int(payload["sub"])
+        except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
+            return None
+
+        if not 0 < user_id <= 2 ** 63 - 1:
+            return None
+
+        # 3. 查询用户
+        user = await self._session.get(User, user_id)
+
+        # 4. 判断用户是否存在、是否被停用
+        if user is None or not user.is_active:
+            return None
+
+        return user # type: ignore
+
+    async def logout(self, refresh_token: str) -> None:
+
+        # 1. 计算刷新令牌的摘要
+        refresh_token_hash = hash_refresh_token(refresh_token)
+
+        # 2. 构建删除语句
+        stmt = delete(AuthSession).where(
+            AuthSession.refresh_token_hash == refresh_token_hash
+        )
+
+        # 3. 开启事务，执行删除
+        async with self._session.begin():
+            await self._session.execute(stmt)

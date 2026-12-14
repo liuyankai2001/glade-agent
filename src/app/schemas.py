@@ -27,3 +27,22 @@ class RefreshResponse(BaseModel):
     status_code: int
     message: str
     access_token: str | None = None
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=32, pattern=r"\S")
+    password: str = Field(min_length=1, max_length=128, repr=False)
+    remember_me: bool = False
+
+
+class LoginResponse(BaseModel):
+    status_code: int
+    message: str
+    access_token: str | None = None
+
+class MeResponse(BaseModel):
+    status_code: int
+    message: str
+    id: int
+    username: str
+    email: EmailStr | None

@@ -1,11 +1,12 @@
 from fastapi import APIRouter,status,Response,Cookie
 
+from src.app.schemas import LoginRequest, LoginResponse, MeResponse
 from src.common.config.settings import get_settings
 from src.app.erros.register_erros import InvalidRegistrationCodeError, UsernameAlreadyExistsError, EmailAlreadyExistsError
 from src.app.erros.send_email_erros import SendEmailError,EmailCodeCooldownError
 from src.app.schemas import RegisterEmailCodeRequest, RegisterEmailCodeResponse, RegisterRequest, RegisterResponse, \
     RefreshResponse
-from src.app.dependences import AuthServiceDep
+from src.app.dependences import AuthServiceDep, UserDep
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -111,3 +112,81 @@ async def refresh(response: Response,auth_service:AuthServiceDep,refresh_token: 
         message="刷新成功！",
         access_token=access_token,
     )
+
+@router.post("/login")
+async def login(payload:LoginRequest,response:Response,auth_service:AuthServiceDep):
+    # 1.调用登录服务
+    tokens = await auth_service.login(
+        username=payload.username,
+        password=payload.password,
+        remember_me=payload.remember_me,
+    )
+    # 2.登录失败
+    if not tokens:
+        response.status_code = status.HTTP_401_UNAUTHORIZED
+        return LoginResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            message="用户名或密码错误。",
+        )
+    # 3.获取两个令牌
+    access_token, refresh_token = tokens
+
+    # 4.判断是否勾选7天免登录
+    max_age = None
+    if payload.remember_me:
+        max_age = get_settings().refresh_token_ttl_days * 24 * 60 * 60
+
+    # 5.设置cookie
+    response.set_cookie(
+        key="refresh_token",
+        value=refresh_token,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/api/auth",
+        max_age=max_age,
+    )
+
+    # 6.返回登录成功
+    response.status_code = status.HTTP_200_OK
+    return LoginResponse(
+        status_code=response.status_code,
+        message="登录成功！",
+        access_token=access_token,
+    )
+
+
+@router.get("/me")
+async def me(user: UserDep):
+    return MeResponse(
+        status_code=status.HTTP_200_OK,
+        message="获取成功！",
+        id=user.id,
+        username=user.username,
+        email=user.email,
+    )
+
+
+@router.post("/logout")
+async def logout(
+    response: Response,
+    auth_service: AuthServiceDep,
+    refresh_token: str | None = Cookie(default=None),
+) -> Response:
+
+    # 1. 删除数据库中的登录会话
+    if refresh_token:
+        await auth_service.logout(refresh_token)
+
+    # 2. 删除浏览器中的 Cookie
+    response.delete_cookie(
+        key="refresh_token",
+        path="/api/auth",
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+
+    # 3. 返回退出成功
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
