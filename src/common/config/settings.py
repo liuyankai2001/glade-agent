@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     # conversation_idle_timeout_minutes:int = Field(30,description="AI模式下的会话超时时间")
     # message_merge_delay_ms:int = Field(800,description="轮次收集消息的固定时间窗口")
 
-    model_config = SettingsConfigDict(env_file=ENV_FILE,extra="ignore")
+
 
     smtp_host:str = Field("smtpdm.aliyun.com")
     smtp_port:int = Field(465)
@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     normal_session_ttl_hours: int = Field(
         8, gt=0, description="普通登录会话有效期（小时）"
     )
+
+    # MinIO 配置
+    minio_endpoint: str = Field(description="MinIO 服务地址")
+    minio_access_key: str = Field(description="MinIO 访问密钥")
+    minio_secret_key: str = Field(description="MinIO 私有密钥")
+    minio_secure: bool = Field(False, description="是否启用 HTTPS")
+    minio_bucket_name: str = Field("glade", description="MinIO 存储桶名称")
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+
 
 @lru_cache
 def get_settings():

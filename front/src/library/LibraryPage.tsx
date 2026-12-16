@@ -1,14 +1,14 @@
 import {
   Activity, ArrowDownAZ, ArrowDownWideNarrow, ArrowLeft, ArrowUpWideNarrow, Blocks, Box, Check,
   ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
-  Layers, Library, List, LockKeyhole, Plus, Search, SearchX, ShieldCheck, Trash2, Upload,
+  Layers, Library, List, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { ConfirmDialog } from "../components/Dialog";
 import { Menu } from "../components/Menu";
 import { Shell, type Account } from "../components/Shell";
 import {
-  acceptsText, categories, categoryPath, isPart, libraryItems, mainCategories, partCategories, personalCopy,
+  acceptsText, categories, categoryGroup, categoryGroups, categoryPath, libraryItems, mainCategories, personalCopy,
   type Category, type LibrarySource, type Resource, type ResourceLibraries,
 } from "../types/workspace";
 import { GemBuildDialog } from "./GemBuildDialog";
@@ -19,6 +19,7 @@ import { ResourceList } from "./ResourceList";
 import "./library.css";
 
 const symbols = { gem: Box, medium: FlaskConical, genome: Dna, protein: Activity };
+const groupSymbols = { parts: Blocks, plasmidComponents: Puzzle };
 const sorts = [
   { name: "最近更新", icon: ArrowDownWideNarrow },
   { name: "最早更新", icon: ArrowUpWideNarrow },
@@ -38,7 +39,8 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
   const [source, setSource] = useState<LibrarySource>("personal");
   const system = source === "system";
   const [category, setCategory] = useState<Category>("gem");
-  const [parts, setParts] = useState(true);
+  const group = categoryGroup(category);
+  const [expanded, setExpanded] = useState({ parts: true, plasmidComponents: true });
   const [sort, setSort] = useState(0);
   const [grid, setGrid] = useState(false);
   const [query, setQuery] = useState("");
@@ -109,17 +111,26 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
               onClick={() => choose(key)}><Icon />{categories[key]}</button>
           );
         })}
-        <button className="ws-nav-link" aria-expanded={parts} onClick={() => setParts(!parts)}>
-          <Blocks />Parts 库<span className="lib-end">{parts ? <ChevronDown /> : <ChevronRight />}</span>
-        </button>
-        {parts && (
-          <div className="ws-branch">
-            {partCategories.map((key) => (
-              <button key={key} aria-current={category === key ? "page" : undefined}
-                onClick={() => choose(key)}>{categories[key]}</button>
-            ))}
-          </div>
-        )}
+        {categoryGroups.map(({ id, label, items }) => {
+          const Icon = groupSymbols[id];
+          const open = expanded[id];
+          return (
+            <Fragment key={id}>
+              <button className="ws-nav-link" aria-expanded={open}
+                onClick={() => setExpanded((current) => ({ ...current, [id]: !current[id] }))}>
+                <Icon />{label}<span className="lib-end">{open ? <ChevronDown /> : <ChevronRight />}</span>
+              </button>
+              {open && (
+                <div className="ws-branch">
+                  {items.map((key) => (
+                    <button key={key} aria-current={category === key ? "page" : undefined}
+                      onClick={() => choose(key)}>{categories[key]}</button>
+                  ))}
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
         <button disabled className="ws-nav-link lib-soon">
           <CircleDashed />质粒库<small className="lib-end">待上线</small>
         </button>
@@ -130,7 +141,7 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
   return (
     <div className={`glade ws-library is-${category}`}>
       <Shell account={account} navigation={navigation}
-        breadcrumb={<><Library />资料库{isPart(category) && <><ChevronRight />Parts 库</>}</>}
+        breadcrumb={<><Library />资料库{group && <><ChevronRight />{group.label}</>}</>}
         actions={<small className="ws-row lib-private">
           {system ? <><ShieldCheck />系统预置 · 只读</> : <><LockKeyhole />仅自己可见</>}
         </small>}>

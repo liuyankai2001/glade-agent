@@ -19,8 +19,9 @@ export function ResourceDialog({ category, existing, onSave, onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const sequenceName = category === "protein" ? categories[category] : categories[category].replace(/库$/, "") + "序列";
   const title = existing ? (canPaste ? "替换序列" : "替换文件")
-    : canPaste ? "添加" + categories[category] + (category === "protein" ? "" : "序列") : "上传资料";
+    : canPaste ? "添加" + sequenceName : "上传资料";
   const ready = name.trim() && (paste ? text.trim() : file);
 
   function choose(files: FileList | null) {
@@ -87,12 +88,10 @@ export function ResourceDialog({ category, existing, onSave, onClose }: Props) {
             {error && <p className="ws-error" role="alert">{error}</p>}
           </>
         )}
-        {!canPaste && (
-          <label className="ws-field">备注（选填）
-            <textarea className="ws-input" rows={2} placeholder="补充来源或用途" value={note}
-              onChange={(event) => setNote(event.target.value)} />
-          </label>
-        )}
+        <label className="ws-field">备注（选填）
+          <textarea className="ws-input" rows={2} placeholder="补充来源或用途" value={note}
+            onChange={(event) => setNote(event.target.value)} />
+        </label>
         <footer className="ws-actions">
           <button className="ws-outline" type="button" onClick={onClose}>取消</button>
           <button className="ws-primary" type="submit" disabled={!ready}>

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activeProject, draftKey, initialState, workspaceReducer } from "../src/workspace/workspaceState.ts";
 import {
-  gemBuildFields, libraryItems, personalCopy, resourceOrigin, snapshot, updateBuildFiles,
+  acceptsText, categories, categoryPath, gemBuildFields, libraryItems, personalCopy, resourceOrigin,
+  snapshot, updateBuildFiles,
 } from "../src/types/workspace.ts";
 import { systemResources } from "../src/library/systemResources.ts";
 
@@ -97,6 +98,35 @@ test("未接入系统资料服务时返回空库，不混入个人资料", () =>
   assert.deepEqual(libraryItems(libraries, "system"), []);
   assert.deepEqual(libraryItems(libraries, "system", "genome"), []);
   assert.deepEqual(libraryItems(libraries, "personal"), personal);
+});
+
+test("质粒组件库有三个独立分类，终止子仍属于 Parts 库", () => {
+  const labels = { replication: "复制模块库", resistance: "抗性模块库", gap: "间隔区段" };
+  for (const [key, label] of Object.entries(labels)) {
+    assert.equal(categories[key], label);
+    assert.equal(categoryPath(key), "质粒组件库 / " + label);
+  }
+  assert.equal(categoryPath("terminator"), "Parts 库 / 终止子");
+  assert.equal(categoryPath("protein"), "蛋白质序列");
+});
+
+test("质粒组件和 Parts 一样支持粘贴序列，普通文件分类保持仅上传", () => {
+  for (const key of ["protein", "promoter", "terminator", "rbs", "replication", "resistance", "gap"]) {
+    assert.equal(acceptsText(key), true, key);
+  }
+  for (const key of ["gem", "medium", "genome"]) {
+    assert.equal(acceptsText(key), false, key);
+  }
+});
+
+test("系统和个人资料可按质粒组件分类分别筛选，同名文件不会混入其他分类", () => {
+  const system = ["replication", "resistance", "gap", "terminator"].map((key) => systemItem(key, key));
+  const personal = system.map(personalCopy);
+  const libraries = { system, personal };
+  for (const [index, item] of system.entries()) {
+    assert.deepEqual(libraryItems(libraries, "system", item.category), [item]);
+    assert.deepEqual(libraryItems(libraries, "personal", item.category), [personal[index]]);
+  }
 });
 
 test("构建选库只显示分类、扩展名和大小都符合要求的文件，不改变普通选择器", () => {

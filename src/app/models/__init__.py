@@ -1,1 +1,1 @@
-from . import users, verification_codes,auth_sessions
+from . import users, verification_codes,auth_sessions,files,resources

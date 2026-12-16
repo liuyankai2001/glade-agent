@@ -9,3 +9,21 @@ class VerificationCodeStatus(StrEnum):
 
 class VerificationCodePurpose(StrEnum):
     REGISTER = "register"
+
+
+class ResourceSource(StrEnum):
+    SYSTEM = "system"  # 系统资料
+    PERSONAL = "personal"  # 个人资料
+
+
+class ResourceCategory(StrEnum):
+    GEM = "gem"                    # GEM 模型
+    MEDIUM = "medium"              # 培养基
+    GENOME = "genome"              # 基因组
+    PROTEIN = "protein"            # 蛋白质序列
+    PROMOTER = "promoter"          # 启动子
+    TERMINATOR = "terminator"      # 终止子
+    RBS = "rbs"                    # RBS
+    REPLICATION = "replication"    # 复制模块库
+    RESISTANCE = "resistance"      # 抗性模块库
+    GAP = "gap"                    # 间隔区段

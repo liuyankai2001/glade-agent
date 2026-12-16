@@ -1,4 +1,3 @@
-import asyncio
 
 from src.common.runtime.event_loop import run_async
 from src.app.models.base import Base

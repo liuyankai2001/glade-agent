@@ -1,4 +1,7 @@
+from fastapi import UploadFile
 from pydantic import BaseModel, Field,EmailStr
+
+from src.app.models.enums import ResourceCategory
 
 
 class RegisterEmailCodeRequest(BaseModel):
@@ -46,3 +49,18 @@ class MeResponse(BaseModel):
     id: int
     username: str
     email: EmailStr | None
+
+
+class UploadResourceRequest(BaseModel):
+    """上传资料请求"""
+
+    file: UploadFile
+    name: str = Field(min_length=1)
+    category: ResourceCategory
+    note: str = ""
+
+class CommonResponse(BaseModel):
+    """通用操作响应"""
+
+    status_code: int
+    message: str

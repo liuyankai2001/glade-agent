@@ -8,11 +8,18 @@ export const categories = {
   promoter: "启动子",
   terminator: "终止子",
   rbs: "RBS",
+  replication: "复制模块库",
+  resistance: "抗性模块库",
+  gap: "间隔区段",
 } as const;
 
 export type Category = keyof typeof categories;
 export const mainCategories = ["gem", "medium", "genome", "protein"] as const;
 export const partCategories = ["promoter", "terminator", "rbs"] as const;
+export const categoryGroups = [
+  { id: "parts", label: "Parts 库", items: partCategories },
+  { id: "plasmidComponents", label: "质粒组件库", items: ["replication", "resistance", "gap"] },
+] as const;
 export const projectSlots = ["gem", "medium"] as const;
 export type ProjectSlot = (typeof projectSlots)[number];
 
@@ -21,11 +28,16 @@ export function isPart(category: Category) {
 }
 
 export function acceptsText(category: Category) {
-  return category === "protein" || isPart(category);
+  return category === "protein" || isPart(category) || categoryGroup(category)?.id === "plasmidComponents";
+}
+
+export function categoryGroup(category: Category) {
+  return categoryGroups.find((group) => group.items.some((key) => key === category));
 }
 
 export function categoryPath(category: Category) {
-  return (isPart(category) ? "Parts 库 / " : "") + categories[category];
+  const group = categoryGroup(category);
+  return (group ? group.label + " / " : "") + categories[category];
 }
 
 export type Attachment = Readonly<{ name: string; file: File }>;
