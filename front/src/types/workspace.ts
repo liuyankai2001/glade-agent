@@ -35,13 +35,48 @@ export type Resource = Attachment & Readonly<{
   updatedAt: number;
   note: string;
   pasted: boolean;
+  origin?: "system-copy" | "generated";
 }>;
 export type LibrarySource = "personal" | "system";
 export type ResourceLibraries = Readonly<Record<LibrarySource, readonly Resource[]>>;
 
-export function libraryItems(libraries: ResourceLibraries, source: LibrarySource, category?: Category) {
+export function resourceOrigin(item: Resource, source: LibrarySource) {
+  if (source === "system") return "系统预置";
+  if (item.origin === "system-copy") return "系统复制";
+  if (item.origin === "generated") return "工具生成";
+  return item.pasted ? "粘贴录入" : "本地上传";
+}
+
+export const gemBuildFields = [
+  { key: "model", label: "参考模型", category: "gem", extension: ".json" },
+  { key: "reference", label: "参考基因组", category: "genome", extension: ".gbff" },
+  { key: "target", label: "目标基因组", category: "genome", extension: ".gbff" },
+] as const;
+
+export type GemBuildField = (typeof gemBuildFields)[number];
+export type GemBuildSelection = Attachment & { source: LibrarySource | "local" };
+export type GemBuildFiles = Partial<Record<GemBuildField["key"], GemBuildSelection>>;
+
+export function fileSelectionError(file: File, extension: string) {
+  if (file.size === 0) return "文件为空，请重新选择。";
+  if (!file.name.toLowerCase().endsWith(extension)) return "请选择 " + extension + " 文件。";
+  return "";
+}
+
+export function updateBuildFiles(files: GemBuildFiles, field: GemBuildField, selection?: GemBuildSelection) {
+  const error = selection ? fileSelectionError(selection.file, field.extension) : "";
+  if (error) return { files, error };
+  const next = { ...files };
+  if (selection) next[field.key] = selection;
+  else delete next[field.key];
+  return { files: next, error: "" };
+}
+
+export function libraryItems(libraries: ResourceLibraries, source: LibrarySource, category?: Category, extension?: string) {
   const items = libraries[source];
-  return category === undefined ? items : items.filter((item) => item.category === category);
+  if (!category && !extension) return items;
+  return items.filter((item) => (!category || item.category === category)
+    && (!extension || !fileSelectionError(item.file, extension)));
 }
 
 export type ProjectFiles = Record<ProjectSlot, Attachment>;
@@ -74,5 +109,5 @@ export function localId() {
 
 export function personalCopy(resource: Resource): Resource {
   // The record is independent; its immutable File can be shared until replacement.
-  return { ...resource, id: "copy-" + localId(), updatedAt: Date.now() };
+  return { ...resource, id: "copy-" + localId(), origin: "system-copy", updatedAt: Date.now() };
 }

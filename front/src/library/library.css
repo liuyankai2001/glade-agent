@@ -22,6 +22,10 @@
   padding-top: 23px;
 }
 .lib-heading { min-height: 39px; }
+.is-gem .lib-heading { flex-wrap: wrap; row-gap: 14px; }
+.lib-gem-actions { flex: none; }
+.glade .lib-gem-actions button { padding-inline: 13px; font-size: 13px; }
+.glade .lib-gem-actions svg { width: 16px; }
 .lib-heading h1 { font-size: 26px; line-height: 1.35; font-weight: 650; }
 .lib-heading small { white-space: nowrap; }
 .lib-toolbar { margin: 23px 0 14px; }
@@ -55,6 +59,9 @@
   background: var(--paper);
 }
 .lib-op { justify-self: center; }
+.lib-with-origin.lib-list .lib-columns { grid-template-columns: minmax(0, 1fr) minmax(80px, 17%) minmax(130px, 22%) 44px; }
+.lib-item .lib-origin { font-size: 13px; }
+.lib-mobile-origin { display: none; }
 .lib-item { cursor: pointer; }
 .lib-item:hover { background: var(--rail); }
 .glade .lib-file { justify-content: flex-start; gap: 12px; }
@@ -97,6 +104,7 @@
 .lib-info > div { min-width: 0; }
 .lib-info strong { font-size: 16px; font-weight: 600; }
 .lib-info small { display: block; }
+.lib-use-gem { align-self: flex-start; margin-bottom: 20px; }
 .lib-preview { margin-top: 16px; min-width: 0; }
 .lib-preview h3 { margin: 0; }
 .lib-preview button { font-size: 12px; color: var(--muted); min-height: 32px; padding-inline: 5px; }
@@ -119,6 +127,35 @@
 .lib-delete { padding: 12px; margin: 0 0 14px; border-radius: 10px; background: var(--rail); }
 .lib-delete svg { color: var(--danger); }
 
+.ws-dialog:has(.gem-build) { width: min(calc(100% - 28px), 534px); }
+.gem-build { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.gem-caption { margin-bottom: 8px; font-size: 13px; font-weight: 500; }
+.gem-caption small { font-weight: 400; font-variant-numeric: tabular-nums; }
+.gem-fields { padding-inline: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.gem-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  min-height: 73px;
+  gap: 7px 8px;
+  padding-block: 10px;
+}
+.gem-field + .gem-field { border-top: 1px solid var(--rule); }
+.gem-field:has(.ws-icon) { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.gem-field .is-genome { --accent: light-dark(#7456b6, #c0a9fc); }
+.gem-field .ws-copy strong { font-weight: 600; }
+.glade .gem-field .ws-outline { padding-inline: 10px; gap: 6px; font-size: 13px; min-height: 34px; border-radius: 7px; }
+.gem-field:not(:has(.ws-icon)) .gem-library { min-width: 136px; }
+.glade .gem-field .ws-error { grid-column: 1/-1; text-align: left; }
+.glade .gem-build svg { width: 16px; height: 16px; }
+.glade .gem-build .ws-symbol svg { width: 18px; height: 18px; }
+.gem-save { flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.gem-save span, .gem-save svg { color: var(--muted); }
+.gem-hint { align-items: flex-start; gap: 6px; }
+.gem-hint svg { margin-top: 3px; }
+.gem-hint.is-offline { background: var(--rail); border-radius: 8px; padding: 10px; color: var(--ink); }
+.gem-build .ws-actions { margin-top: 4px; }
+
 @media (max-width: 540px) {
   .lib-page { padding-top: 5px; }
   .lib-page .ws-library-panel { padding-top: 15px; }
@@ -131,10 +168,43 @@
   .lib-toolbar > .ws-row { gap: 0; }
   .lib-toolbar .ws-search { min-width: 0; padding-inline: 7px; gap: 4px; }
   .lib-columns { grid-template-columns: minmax(0,1fr) 79px 44px; gap: 4px; padding-inline: 1px; }
+  .lib-with-origin.lib-list .lib-columns { grid-template-columns: minmax(0, 1fr) 79px 44px; }
+  .lib-origin { display: none; }
+  .lib-mobile-origin { display: block; }
+  .gem-fields { padding-inline: 10px; }
+  .glade .gem-field .ws-outline { padding-inline: 8px; font-size: 12px; }
+  .gem-field:not(:has(.ws-icon)) .gem-library { min-width: 121px; }
   .lib-list time { font-size: 12px; }
   .glade .lib-file { gap: 7px; }
   .ws-library .ws-crumbs { gap: 5px; }
 }
+@media (max-width: 480px) {
+  .lib-gem-actions { width: 100%; }
+  .lib-gem-actions button { flex: 1; }
+  .gem-build { gap: 13px; }
+  .gem-field, .gem-field:has(.ws-icon) { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .gem-field .gem-identity { grid-area: 1/1/2/-1; }
+  .gem-field:has(.ws-icon) .gem-identity { padding-right: 44px; }
+  .gem-field .ws-icon { grid-area: 1/2; justify-self: end; }
+  .glade .gem-field .ws-outline { grid-row: 2; min-width: 0; gap: 4px; padding-inline: 3px; }
+  .gem-field:not(:has(.ws-icon)) .ws-copy { display: flex; align-items: center; gap: 7px; }
+  .gem-save { font-size: 12px; gap: 4px; }
+}
 @media (max-width: 370px) {
   .ws-library .ws-crumbs > svg:first-of-type { display: none; }
+  .gem-field .ws-outline svg { display: none; }
+}
+@media (max-height: 740px) {
+  .ws-dialog:has(.gem-build) .ws-dialog-body { padding-block: 12px; }
+  .ws-dialog:has(.gem-build) header { margin-bottom: 9px; }
+  .gem-build { gap: 10px; }
+  .gem-field { padding-block: 7px; gap: 5px 8px; }
+  .gem-hint.is-offline { padding: 0; background: transparent; color: var(--blue); }
+  .gem-build .ws-actions { margin-top: 0; }
+}
+@media (max-height: 660px) {
+  .gem-build .ws-actions { position: sticky; bottom: 0; background: var(--paper); padding-block: 8px; }
+}
+@media (pointer: coarse) {
+  .glade .gem-field .ws-outline { min-height: 44px; }
 }

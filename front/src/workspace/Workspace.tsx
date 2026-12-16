@@ -3,7 +3,7 @@ import { useReducer, useState } from "react";
 import { Shell, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
-import { localId, type Draft, type ResourceLibraries } from "../types/workspace";
+import { localId, snapshot, type Attachment, type Draft, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
 import { Sidebar, SearchDialog, type Navigate } from "./Sidebar";
@@ -12,17 +12,18 @@ import "./workspace.css";
 
 const emptyDraft: Draft = { text: "", attachments: [] };
 const panelIcons = { manifest: ClipboardList, files: Folder, tasks: Activity };
+type WorkspaceDialog = { type: "create"; gem?: Attachment } | { type: "search" | Panel };
 
 export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
   const libraries: ResourceLibraries = { personal: state.resources, system: systemResources };
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [library, setLibrary] = useState(false);
-  const [dialog, setDialog] = useState<"create" | "search" | Panel | null>(null);
+  const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
   const project = activeProject(state);
   const chat = project?.conversations.find((item) => item.id === project.activeConversation);
   const close = () => setDialog(null);
-  const create = () => setDialog("create");
+  const create = () => setDialog({ type: "create" });
   const openLibrary = () => setLibrary(true);
 
   const navigate: Navigate = (projectId, conversationId) => {
@@ -45,6 +46,10 @@ export function Workspace(account: Account) {
       <LibraryPage account={account} libraries={libraries}
         onSave={(resource) => dispatch({ type: "save-resource", resource })}
         onDelete={(id) => dispatch({ type: "delete-resource", id })}
+        onUseGem={(item) => {
+          setLibrary(false);
+          setDialog({ type: "create", gem: snapshot(item) });
+        }}
         onBack={() => setLibrary(false)} />
     );
   }
@@ -58,7 +63,7 @@ export function Workspace(account: Account) {
         navigation={(hide) => (
           <Sidebar projects={state.projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
             onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
-            onSearch={() => { hide(); setDialog("search"); }}
+            onSearch={() => { hide(); setDialog({ type: "search" }); }}
             onCreate={() => { hide(); create(); }} onLibrary={() => { hide(); openLibrary(); }} />
         )}
         breadcrumb={project ? (
@@ -71,7 +76,7 @@ export function Workspace(account: Account) {
           <div className="ws-quick">
             {(Object.keys(panels) as Panel[]).map((key) => {
               const Icon = panelIcons[key];
-              return <button key={key} onClick={() => setDialog(key)}><Icon />{panels[key]}</button>;
+              return <button key={key} onClick={() => setDialog({ type: key })}><Icon />{panels[key]}</button>;
             })}
           </div>
         )}
@@ -88,18 +93,18 @@ export function Workspace(account: Account) {
           <Welcome username={account.user.username} onCreate={create} onLibrary={openLibrary} />
         )}
       </Shell>
-      {dialog === "create" ? (
-        <NewProjectDialog defaultName={"项目 " + number} libraries={libraries} onClose={close}
+      {dialog?.type === "create" ? (
+        <NewProjectDialog defaultName={"项目 " + number} initialGem={dialog.gem} libraries={libraries} onClose={close}
           onCreate={(name, files) => {
             const id = localId();
             dispatch({ type: "create", id, name, files });
             setExpanded(new Set([id]));
             close();
           }} />
-      ) : dialog === "search" ? (
+      ) : dialog?.type === "search" ? (
         <SearchDialog projects={state.projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
-        <ProjectDrawer project={project} panel={dialog} libraries={libraries} onClose={close}
+        <ProjectDrawer project={project} panel={dialog.type} libraries={libraries} onClose={close}
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
       )}
     </div>

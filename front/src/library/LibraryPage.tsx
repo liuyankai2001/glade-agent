@@ -1,7 +1,7 @@
 import {
   Activity, ArrowDownAZ, ArrowDownWideNarrow, ArrowLeft, ArrowUpWideNarrow, Blocks, Box, Check,
   ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
-  Library, List, LockKeyhole, Plus, Search, SearchX, ShieldCheck, Trash2, Upload,
+  Layers, Library, List, LockKeyhole, Plus, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmDialog } from "../components/Dialog";
@@ -11,6 +11,7 @@ import {
   acceptsText, categories, categoryPath, isPart, libraryItems, mainCategories, partCategories, personalCopy,
   type Category, type LibrarySource, type Resource, type ResourceLibraries,
 } from "../types/workspace";
+import { GemBuildDialog } from "./GemBuildDialog";
 import { LibraryTabs } from "./LibraryTabs";
 import { ResourceDetail, type ResourceAction } from "./ResourceDetail";
 import { RenameDialog, ResourceDialog } from "./ResourceDialog";
@@ -29,10 +30,11 @@ type Props = {
   libraries: ResourceLibraries;
   onSave: (item: Resource) => void;
   onDelete: (id: string) => void;
+  onUseGem: (item: Resource) => void;
   onBack: () => void;
 };
 
-export function LibraryPage({ account, libraries, onSave, onDelete, onBack }: Props) {
+export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, onBack }: Props) {
   const [source, setSource] = useState<LibrarySource>("personal");
   const system = source === "system";
   const [category, setCategory] = useState<Category>("gem");
@@ -42,7 +44,7 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onBack }: Pr
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<Resource>();
-  const [action, setAction] = useState<ResourceAction | "add" | null>(null);
+  const [action, setAction] = useState<ResourceAction | "add" | "build" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -76,6 +78,10 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onBack }: Pr
       return;
     }
     if (system && next !== "detail") return;
+    if (next === "use") {
+      if (item.category === "gem") onUseGem(item);
+      return;
+    }
     setSelected(item);
     if (next === "delete") setConfirming(true);
     else setAction(next);
@@ -136,11 +142,16 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onBack }: Pr
           }}>
             <div className="ws-row ws-spread lib-heading">
               <div className="ws-row"><h1>{categories[category]}</h1><small>{items.length} 份资料</small></div>
-              {!system && (
+              {!system && (category === "gem" ? (
+                <div className="ws-row lib-gem-actions">
+                  <button className="ws-outline" onClick={() => setAction("add")}><Upload />上传模型</button>
+                  <button className="ws-primary" onClick={() => setAction("build")}><Layers />构建模型</button>
+                </div>
+              ) : (
                 <button className="ws-primary" onClick={() => { setSelected(undefined); setAction("add"); }}>
                   {acceptsText(category) ? <><Plus />添加序列</> : <><Upload />上传资料</>}
                 </button>
-              )}
+              ))}
             </div>
             <div className="ws-row ws-spread lib-toolbar">
               <label className="ws-search"><Search />
@@ -182,13 +193,14 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onBack }: Pr
                     </>
                   )}
                 </div>
-              ) : <ResourceList rows={results.slice(0, limit)} source={source} grid={grid} onAction={edit} />}
+              ) : <ResourceList rows={results.slice(0, limit)} source={source} grid={grid} showOrigin={category === "gem"} onAction={edit} />}
               {limit < results.length && <button className="ws-outline lib-more" onClick={() => setLimit(limit + 30)}>加载更多</button>}
             </div>
             <small className="lib-status" role="status">{notice || (query ? "找到 " + results.length + " 份资料" : "")}</small>
           </LibraryTabs>
         </section>
       </Shell>
+      {!system && action === "build" && <GemBuildDialog libraries={libraries} onClose={close} />}
       {action === "detail" && selected &&
         <ResourceDetail resource={selected} source={source} onClose={close} onAction={(next) => edit(selected, next)} />}
       {!system && action === "rename" && selected && <RenameDialog resource={selected} onClose={close} onSave={save} />}

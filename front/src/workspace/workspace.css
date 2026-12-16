@@ -312,6 +312,10 @@
 .ws-file-row > :first-child { flex: 1; min-width: 110px; }
 .ws-file-row .ws-outline { font-size: 12px; gap: 6px; min-height: 33px; padding: 0 9px; }
 .ws-file-row .ws-outline svg { width: 15px; }
+.ws-build-link { flex: 0 0 100%; flex-wrap: wrap; gap: 2px 6px; border-top: 1px solid var(--rule); padding-top: 8px; margin-bottom: -5px; font-size: 13px; color: var(--muted); }
+.glade .ws-build-link button { min-height: 27px; gap: 3px; color: var(--blue); font-weight: 500; }
+.glade .ws-build-link button:hover { text-decoration: underline; background: transparent; }
+.glade .ws-build-link svg { width: 14px; height: 14px; }
 .ws-dialog .ws-project-name { color: var(--muted); padding-bottom: 15px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .ws-empty { display: grid; justify-items: center; text-align: center; color: var(--muted); gap: 11px; padding: 70px 0; }
 .ws-empty strong { font-weight: 500; }
@@ -338,13 +342,14 @@
   .ws-dialog-body { padding: 18px; }
   .ws-dialog .ws-input, .ws-search input { font-size: 16px; }
   .ws-file-row { padding: 12px; gap: 10px; }
-  .ws-file-row:not(.has-file) > :last-child { flex: 1 0 100%; }
-  .ws-file-row:not(.has-file) button { flex: auto; }
+  .ws-file-row:not(.has-file) .ws-file-actions { flex: 1 0 100%; }
+  .ws-file-row:not(.has-file) .ws-file-actions button { flex: auto; }
   .ws-actions { gap: 7px; }
   .ws-actions button { padding-inline: 9px; }
   .ws-welcome button { padding-inline: 12px; }
 }
 @media (pointer: coarse) {
+  .glade .ws-build-link button { min-height: 44px; }
   .glade :is(.ws-icon, .ws-send, .ws-attach) { min-width: 42px; min-height: 42px; }
   .glade :is(.ws-nav button, .ws-menu button, .ws-quick button, .ws-outline, .ws-primary) { min-height: 44px; }
 }

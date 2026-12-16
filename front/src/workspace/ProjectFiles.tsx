@@ -1,7 +1,8 @@
-import { Activity, Box, Check, ClipboardList, FlaskConical, Info, Library, Pencil, Replace } from "lucide-react";
+import { Activity, ArrowUpRight, Box, Check, ClipboardList, FlaskConical, Info, Library, Pencil, Replace } from "lucide-react";
 import { useState } from "react";
 import { Dialog } from "../components/Dialog";
 import { LibraryChoices, LocalFile } from "../components/Files";
+import { GemBuildDialog } from "../library/GemBuildDialog";
 import {
   categories, projectSlots, snapshot,
   type Attachment, type Project, type ProjectFiles, type ProjectSlot, type ResourceLibraries,
@@ -11,9 +12,10 @@ type FileFieldsProps = {
   files: Partial<ProjectFiles>;
   libraries: ResourceLibraries;
   onChange: (slot: ProjectSlot, item: Attachment) => void;
+  onBuild: () => void;
 };
 
-function FileFields({ files, libraries, onChange }: FileFieldsProps) {
+function FileFields({ files, libraries, onChange, onBuild }: FileFieldsProps) {
   const [picker, setPicker] = useState<ProjectSlot | null>(null);
 
   function setFile(slot: ProjectSlot, item: Attachment) {
@@ -35,13 +37,21 @@ function FileFields({ files, libraries, onChange }: FileFieldsProps) {
                 {selected && <small title={selected.file.name}>{selected.name}</small>}
               </div>
             </div>
-            <div className="ws-row">
+            <div className="ws-row ws-file-actions">
               <button className="ws-outline" aria-label={(selected ? "更换" : "从资料库选择") + label}
                 type="button" onClick={() => setPicker(slot)}>
                 {selected ? <><Replace />更换</> : <><Library />从资料库选择</>}
               </button>
               {!selected && <LocalFile onPick={(file) => setFile(slot, { name: file.name, file })} />}
             </div>
+            {slot === "gem" && (
+              <div className="ws-row ws-build-link">
+                {selected ? "需要其他模型？" : "没有现成的模型？"}
+                <button type="button" onClick={onBuild}>
+                  {selected ? "构建新模型" : "构建模型"}<ArrowUpRight />
+                </button>
+              </div>
+            )}
           </div>
         );
       })}
@@ -58,16 +68,22 @@ function FileFields({ files, libraries, onChange }: FileFieldsProps) {
   );
 }
 
-export function NewProjectDialog({ defaultName, libraries, onCreate, onClose }: {
+export function NewProjectDialog({ defaultName, libraries, initialGem, onCreate, onClose }: {
   defaultName: string;
   libraries: ResourceLibraries;
+  initialGem?: Attachment;
   onCreate: (name: string, files: ProjectFiles) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(defaultName);
   const [editing, setEditing] = useState(false);
-  const [files, setFiles] = useState<Partial<ProjectFiles>>({});
+  const [files, setFiles] = useState<Partial<ProjectFiles>>({ gem: initialGem });
+  const [building, setBuilding] = useState(false);
   const { gem, medium } = files;
+
+  if (building) {
+    return <GemBuildDialog libraries={libraries} projectName={name.trim() || defaultName} onClose={() => setBuilding(false)} />;
+  }
 
   return (
     <Dialog title="新建项目" onClose={onClose}>
@@ -88,7 +104,7 @@ export function NewProjectDialog({ defaultName, libraries, onCreate, onClose }: 
           </button>
         )}
       </div>
-      <FileFields files={files} libraries={libraries}
+      <FileFields files={files} libraries={libraries} onBuild={() => setBuilding(true)}
         onChange={(slot, item) => setFiles((old) => ({ ...old, [slot]: item }))} />
       <p className="ws-hint ws-row"><Info />创建后可在「项目资料」中分别更换。</p>
       <footer className="ws-actions">
@@ -112,6 +128,11 @@ export function ProjectDrawer({ project, panel, libraries, onChange, onClose }: 
   onChange: FileFieldsProps["onChange"];
   onClose: () => void;
 }) {
+  const [building, setBuilding] = useState(false);
+  if (building) {
+    return <GemBuildDialog libraries={libraries} projectName={project.name} onClose={() => setBuilding(false)} />;
+  }
+
   return (
     <Dialog variant="drawer" title={panels[panel]} onClose={onClose}>
       <p className="ws-project-name">{project.name}</p>
@@ -119,7 +140,7 @@ export function ProjectDrawer({ project, panel, libraries, onChange, onClose }: 
         <>
           <h3>项目文件</h3>
           <p className="ws-hint">项目内会话共享，更换只影响当前项目。</p>
-          <FileFields files={project.files} libraries={libraries} onChange={onChange} />
+          <FileFields files={project.files} libraries={libraries} onChange={onChange} onBuild={() => setBuilding(true)} />
         </>
       ) : (
         <div className="ws-empty">

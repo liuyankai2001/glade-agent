@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activeProject, draftKey, initialState, workspaceReducer } from "../src/workspace/workspaceState.ts";
-import { libraryItems, personalCopy, snapshot } from "../src/types/workspace.ts";
+import {
+  gemBuildFields, libraryItems, personalCopy, resourceOrigin, snapshot, updateBuildFiles,
+} from "../src/types/workspace.ts";
 import { systemResources } from "../src/library/systemResources.ts";
 
 function attachment(name, content = name) {
@@ -95,6 +97,61 @@ test("未接入系统资料服务时返回空库，不混入个人资料", () =>
   assert.deepEqual(libraryItems(libraries, "system"), []);
   assert.deepEqual(libraryItems(libraries, "system", "genome"), []);
   assert.deepEqual(libraryItems(libraries, "personal"), personal);
+});
+
+test("构建选库只显示分类、扩展名和大小都符合要求的文件，不改变普通选择器", () => {
+  const model = { ...systemItem("model", "gem"), ...attachment("example.JSON") };
+  const genome = { ...systemItem("genome", "genome"), ...attachment("sample.GbFf") };
+  const other = { ...model, id: "other", ...attachment("example.json.txt") };
+  const blank = { ...model, id: "empty", ...attachment("empty.json", "") };
+  const wrongCategory = { ...genome, id: "wrong", category: "gem" };
+  const libraries = { personal: [model, other, blank, wrongCategory], system: [genome] };
+  const [first, second, third] = gemBuildFields;
+  assert.deepEqual(libraryItems(libraries, "personal", first.category, first.extension), [model]);
+  assert.deepEqual(libraryItems(libraries, "personal", "gem"), libraries.personal);
+  for (const field of [second, third]) {
+    assert.deepEqual(libraryItems(libraries, "system", field.category, field.extension), [genome]);
+    assert.deepEqual(libraryItems(libraries, "personal", field.category, field.extension), []);
+  }
+});
+
+test("构建表单混合选用三个来源，替换或移除只影响对应行", () => {
+  const [model, reference, target] = gemBuildFields;
+  const first = { ...attachment("model.json"), source: "personal" };
+  const second = { ...attachment("same.gbff", "a"), source: "system" };
+  const third = { ...attachment("same.gbff", "b"), source: "local" };
+  let files = updateBuildFiles({}, model, first).files;
+  files = updateBuildFiles(files, reference, second).files;
+  files = updateBuildFiles(files, target, third).files;
+  assert.deepEqual(files, { model: first, reference: second, target: third });
+  const replaced = updateBuildFiles(files, target, second);
+  assert.equal(replaced.error, "");
+  assert.equal(replaced.files.target, second);
+  assert.equal(files.target, third);
+  assert.deepEqual(updateBuildFiles(files, reference).files, { model: first, target: third });
+});
+
+test("更换构建文件失败时保留全部原选择", () => {
+  const [model, reference] = gemBuildFields;
+  const files = { model: { ...attachment("original.json"), source: "system" } };
+  for (const [field, file, pattern] of [
+    [model, attachment("invalid.gbff"), /\.json/],
+    [reference, attachment("invalid.json"), /\.gbff/],
+    [model, attachment("empty.json", ""), /文件为空/],
+  ]) {
+    const result = updateBuildFiles(files, field, { ...file, source: "local" });
+    assert.match(result.error, pattern);
+    assert.equal(result.files, files);
+  }
+});
+
+test("模型来源区分本地、系统原件、系统副本和工具生成，改名不影响来源", () => {
+  const item = systemItem("source", "gem");
+  const copy = personalCopy(item);
+  assert.equal(resourceOrigin(item, "system"), "系统预置");
+  assert.equal(resourceOrigin({ ...copy, name: "新名称" }, "personal"), "系统复制");
+  assert.equal(resourceOrigin(item, "personal"), "本地上传");
+  assert.equal(resourceOrigin({ ...item, origin: "generated" }, "personal"), "工具生成");
 });
 
 test("两个来源按相同的分类筛选，未指定分类时可选用整个来源的附件", () => {

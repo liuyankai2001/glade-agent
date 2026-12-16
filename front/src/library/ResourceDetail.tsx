@@ -1,9 +1,9 @@
-import { Copy, FileText, Replace, TextSelect, Trash2 } from "lucide-react";
+import { Copy, FileText, FolderPlus, Replace, TextSelect, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "../components/Dialog";
-import { acceptsText, categoryPath, formatSize, type LibrarySource, type Resource } from "../types/workspace";
+import { acceptsText, categoryPath, formatSize, resourceOrigin, type LibrarySource, type Resource } from "../types/workspace";
 
-export type ResourceAction = "detail" | "rename" | "replace" | "delete" | "copy";
+export type ResourceAction = "detail" | "rename" | "replace" | "delete" | "copy" | "use";
 
 function TextPreview({ file }: { file: File }) {
   const [text, setText] = useState<string>();
@@ -67,19 +67,25 @@ export function ResourceDetail({ resource, source, onClose, onAction }: {
   onAction: (action: ResourceAction) => void;
 }) {
   const showText = acceptsText(resource.category);
+  const model = resource.category === "gem";
   return (
-    <Dialog variant="drawer" title={showText ? "序列详情" : "资料详情"} onClose={onClose}>
+    <Dialog variant="drawer" title={model ? "模型详情" : showText ? "序列详情" : "资料详情"} onClose={onClose}>
       <div className="ws-row lib-info">
         <span className="ws-symbol"><FileText /></span>
         <div><strong>{resource.name}</strong><small>{resource.pasted ? "粘贴录入" : resource.file.name} · {formatSize(resource.file.size)}</small></div>
       </div>
       {showText && <TextPreview file={resource.file} />}
       <dl className="lib-fields">
-        {source === "system" && <><dt>资料来源</dt><dd>系统预置 · 只读</dd></>}
+        {(source === "system" || model) && <>
+          <dt>资料来源</dt><dd>{resourceOrigin(resource, source)}{source === "system" && " · 只读"}</dd>
+        </>}
         <dt>所属分类</dt><dd>{categoryPath(resource.category)}</dd>
         <dt>更新时间</dt><dd>{new Date(resource.updatedAt).toLocaleString("zh-CN", { hour12: false })}</dd>
         <dt>备注</dt><dd>{resource.note || "未填写"}</dd>
       </dl>
+      {model && source === "personal" && (
+        <button className="ws-outline lib-use-gem" onClick={() => onAction("use")}><FolderPlus />用于新项目</button>
+      )}
       <footer className="ws-actions">
         {source === "system" ? (
           <button className="ws-primary" onClick={() => onAction("copy")}><Copy />复制到我的资料库</button>
