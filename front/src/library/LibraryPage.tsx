@@ -13,6 +13,7 @@ import {
   acceptsText, categories, categoryGroup, categoryGroups, categoryPath, mainCategories, personalCopy,
   type Category, type LibraryItem, type Resource, type ResourceLibraries,
 } from "../types/workspace";
+import { deleteResource, pageAfterDeletion } from "./deleteResource";
 import { EditResourceDialog } from "./EditResourceDialog";
 import { GemBuildDialog } from "./GemBuildDialog";
 import { LibraryTabs } from "./LibraryTabs";
@@ -144,6 +145,13 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   }
 
   function edit(item: LibraryItem, next: ResourceAction) {
+    if (next === "delete") {
+      if (system || ("fileId" in item && item.source !== "personal")) return;
+      setNotice("");
+      setSelected(item);
+      setConfirming(true);
+      return;
+    }
     if (next === "detail" || (next === "edit" && !system && "fileId" in item && item.source === "personal")) {
       setNotice("");
       setSelected(item);
@@ -164,8 +172,25 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       return;
     }
     setSelected(item);
-    if (next === "delete") setConfirming(true);
-    else setAction(next);
+    setAction(next);
+  }
+
+  async function confirmDelete(item: LibraryItem, signal: AbortSignal) {
+    if (system) return;
+    if ("file" in item) {
+      onDelete(item.id);
+      setNotice("已从本页移除「" + item.name + "」");
+      close();
+      return;
+    }
+
+    const result = await deleteResource(account.apiFetch, item, signal);
+    if (signal.aborted) return;
+    close();
+    setNotice(result === "deleted" ? "已删除「" + item.name + "」" : "「" + item.name + "」已不存在或无法访问。");
+    const page = results ? pageAfterDeletion(results) : route.page;
+    if (page !== route.page) void navigate(libraryUrl({ ...route, page }), { replace: true });
+    else reload();
   }
 
   function save(resource: Resource) {
@@ -337,19 +362,24 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       {!system && action === "rename" && local && <RenameDialog resource={local} onClose={close} onSave={save} />}
       {!system && action === "add" &&
         <ResourceDialog apiFetch={account.apiFetch} category={category} onSave={save} onClose={close} />}
-      {!system && confirming && local && (
-        <ConfirmDialog title="删除这份资料？" confirmLabel="确认删除" onClose={() => {
-          setConfirming(false);
-          if (!action) setSelected(undefined);
-        }} onConfirm={() => {
-          onDelete(local.id);
-          setNotice("已从本页移除「" + local.name + "」");
-          close();
-        }}>
+      {!system && confirming && selected && (
+        <ConfirmDialog title="删除这份资料？" confirmLabel="确认删除" pendingLabel="删除中…"
+          onConfirm={(signal) => confirmDelete(selected, signal)}
+          onClose={() => {
+            setConfirming(false);
+            if (!action) setSelected(undefined);
+          }}>
           <div className="ws-row lib-info lib-delete">
-            <Trash2 /><div><strong>{local.name}</strong><small>{categoryPath(category)} · {local.file.name}</small></div>
+            <Trash2 />
+            <div>
+              <strong>{selected.name}</strong>
+              <small>{categoryPath(selected.category)} · {"file" in selected ? selected.file.name : selected.filename}</small>
+              {!local && <small>资料 ID {selected.id} · 更新于 {new Date(selected.updatedAt).toLocaleString("zh-CN")}</small>}
+            </div>
           </div>
-          <p className="ws-hint">仅从当前页面移除，不会删除服务器上的资料或项目中的副本。</p>
+          <p className="ws-hint">{local
+            ? "仅从当前页面移除，不会删除服务器上的资料或项目中的副本。"
+            : "这份资料将从我的资料库中删除，无法撤销。项目和会话中已保存的副本不受影响。"}</p>
         </ConfirmDialog>
       )}
     </div>

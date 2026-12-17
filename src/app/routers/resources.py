@@ -193,3 +193,35 @@ async def update_resource(
         status_code=response.status_code,
         message=message
     )
+
+@router.delete("/{resource_id}")
+async def delete_resource(
+        response: Response,
+        user: UserDep,
+        resource_service: ResourceServiceDep,
+        resource_id: int = Path(gt=0)
+):
+    # 1. 调用资料删除服务
+    try:
+        await resource_service.delete_resource(
+            user_id=user.id,
+            resource_id=resource_id
+        )
+
+    except ResourceNotFoundError:
+        response.status_code = status.HTTP_404_NOT_FOUND
+        message = "资料不存在！"
+
+    except Exception:
+        response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        message = "资料删除失败，请稍后重试！"
+
+    else:
+        # 2. 删除成功，返回 204
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    # 3. 删除失败，返回错误信息
+    return CommonResponse(
+        status_code=response.status_code,
+        message=message
+    )

@@ -3,7 +3,7 @@ from contextlib import aclosing
 from mimetypes import guess_type
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text, func, or_, and_
+from sqlalchemy import select, text, func, or_, and_, delete
 
 from src.app.erros.resource_erros import (
     ResourceNotFoundError,
@@ -421,3 +421,28 @@ class ResourcesService:
 
             # 11. 更新资料关联的文件 ID
             resource.file_id = new_file.id
+
+    async def delete_resource(
+            self,
+            user_id: int,
+            resource_id: int
+    ) -> None:
+
+        # 1. 构建删除语句
+        stmt = (
+            delete(Resource)
+            .where(
+                Resource.id == resource_id,
+                Resource.owner_id == user_id,
+                Resource.source == ResourceSource.PERSONAL
+            )
+            .returning(Resource.id)
+        )
+
+        # 2. 开启事务并执行删除
+        async with self._session.begin():
+            deleted_id = await self._session.scalar(stmt)
+
+            # 3. 判断是否成功删除
+            if deleted_id is None:
+                raise ResourceNotFoundError()

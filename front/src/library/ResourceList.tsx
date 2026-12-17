@@ -53,7 +53,7 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
                 <>
                   <button onClick={() => onAction(item, local ? "rename" : "edit")}><Pencil />{local ? "重命名" : "编辑"}</button>
                   <hr />
-                  <button {...unavailable} className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
+                  <button className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
                 </>
               )}
             </Menu>

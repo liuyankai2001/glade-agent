@@ -102,7 +102,7 @@ export function ResourceDetail({ resource, content, source, onClose, onAction, o
           <button {...unavailable} className="ws-primary" onClick={() => onAction("copy")}><Copy />复制到我的资料库</button>
         ) : (
           <>
-            <button {...unavailable} className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
+            <button className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
             <button className="ws-outline" onClick={() => onAction(local ? "rename" : "edit")}>
               {local ? "重命名" : "编辑"}
             </button>
