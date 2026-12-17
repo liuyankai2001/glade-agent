@@ -118,3 +118,8 @@ class UpdateResourceRequest(BaseModel):
     sequence: str | None = Field(default=None, pattern=r"\S", repr=False)
     note: str | None = None
     file_id: int | None = Field(default=None, gt=0)
+
+class CopyResourceRequest(BaseModel):
+    """复制系统资料请求"""
+
+    file_id: int = Field(gt=0)

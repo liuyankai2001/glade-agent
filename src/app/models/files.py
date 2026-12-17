@@ -13,7 +13,7 @@ class File(Base):
     __tablename__ = "files"
 
     id:Mapped[int] = mapped_column(Integer,primary_key=True,autoincrement=True)
-    filename:Mapped[str] = mapped_column(String(255),nullable=False)
+    filename:Mapped[str] = mapped_column(String(255),nullable=False,comment="文件名(demo.json)")
     sha256:Mapped[str] = mapped_column(CHAR(64),nullable=False,index=True)
     size_bytes:Mapped[int] = mapped_column(BigInteger)
     content_type: Mapped[str] = mapped_column(String(128), nullable=False,comment="文件类型")

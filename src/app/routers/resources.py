@@ -1,6 +1,9 @@
+from pathlib import PureWindowsPath
+from urllib.parse import quote
 from fastapi import APIRouter, UploadFile, Response, Form, Query
 from fastapi import status
 from fastapi import Path
+from starlette.responses import StreamingResponse
 
 from src.app.schemas import GetResourceContentResponse, UpdateResourceRequest
 from src.app.erros.resource_erros import (
@@ -210,7 +213,10 @@ async def delete_resource(
 
     except ResourceNotFoundError:
         response.status_code = status.HTTP_404_NOT_FOUND
-        message = "资料不存在！"
+        return CommonResponse(
+            status_code=response.status_code,
+            message="资料不存在！"
+        )
 
     except Exception:
         response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -224,4 +230,48 @@ async def delete_resource(
     return CommonResponse(
         status_code=response.status_code,
         message=message
+    )
+
+@router.get("/download-resource/{resource_id}")
+async def download_resource(
+        response:Response,
+        user:UserDep,
+        resource_service: ResourceServiceDep,
+        resource_id: int = Path(gt=0),
+        file_id:int = Query(gt=0)
+):
+    try:
+        stream,filename,size_bytes = await resource_service.download_resource(user.id,resource_id,file_id)
+
+    except ResourceChangedError:
+        response.status_code = status.HTTP_409_CONFLICT
+        return CommonResponse(
+            status_code=response.status_code,
+            message="资料内容已发生变化，请刷新后重试！"
+        )
+
+    except ResourceNotFoundError:
+        response.status_code = status.HTTP_404_NOT_FOUND
+        return CommonResponse(
+            status_code=response.status_code,
+            message="资料不存在！"
+        )
+
+    except Exception as e:
+        response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        return CommonResponse(
+            status_code=response.status_code,
+            message="下载资源不可用，请稍后重试"
+        )
+    filename = PureWindowsPath(filename).name
+    encoded_name = quote(filename, safe="")
+
+    return StreamingResponse(
+        content=stream,
+        media_type="application/octet-stream",
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+            "Content-Length": str(size_bytes),
+            "Cache-Control": "private, no-store"
+        }
     )

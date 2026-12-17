@@ -3,7 +3,7 @@ import {
   ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
   Layers, Library, List, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useNavigationType } from "react-router";
 import { ConfirmDialog } from "../components/Dialog";
 import { Menu } from "../components/Menu";
@@ -14,6 +14,7 @@ import {
   type Category, type LibraryItem, type Resource, type ResourceLibraries,
 } from "../types/workspace";
 import { deleteResource, pageAfterDeletion } from "./deleteResource";
+import { downloadResource, ResourceDownloadError, saveDownload } from "./downloadResource";
 import { EditResourceDialog } from "./EditResourceDialog";
 import { GemBuildDialog } from "./GemBuildDialog";
 import { LibraryTabs } from "./LibraryTabs";
@@ -109,8 +110,19 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   const content = useResourceContent(account.apiFetch, action === "detail" || action === "edit" ? selected : undefined);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
+  const downloads = useRef(new Map<LibraryItem["id"], AbortController>());
+  const [downloading, setDownloading] = useState<ReadonlySet<LibraryItem["id"]>>(new Set());
+  const [downloadError, setDownloadError] = useState<{ item: LibraryItem; message: string; stale: boolean }>();
 
   const { icon: SortIcon, name: sortLabel } = sorts.find((item) => item.value === sort)!;
+
+  useEffect(() => {
+    const pending = downloads.current;
+    return () => {
+      for (const controller of pending.values()) controller.abort();
+      pending.clear();
+    };
+  }, []);
 
   // 输入中的搜索词仅在当前地址有效，前进、后退和切换分类都会取消待执行的搜索。
   useEffect(() => {
@@ -142,9 +154,20 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
     setSelected(undefined);
     setAction(null);
     setConfirming(false);
+    setDownloadError(undefined);
+  }
+
+  function refreshDetail() {
+    close();
+    setNotice("");
+    reload();
   }
 
   function edit(item: LibraryItem, next: ResourceAction) {
+    if (next === "download") {
+      void download(item);
+      return;
+    }
     if (next === "delete") {
       if (system || ("fileId" in item && item.source !== "personal")) return;
       setNotice("");
@@ -173,6 +196,36 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
     }
     setSelected(item);
     setAction(next);
+  }
+
+  async function download(item: LibraryItem) {
+    const pending = downloads.current;
+    if (pending.has(item.id)) return;
+    const controller = new AbortController();
+    pending.set(item.id, controller);
+    setDownloading(new Set(pending.keys()));
+    setDownloadError(undefined);
+    setNotice("正在下载「" + item.name + "」…");
+    try {
+      const file = await downloadResource(account.apiFetch, item, controller.signal);
+      if (controller.signal.aborted) return;
+      saveDownload(file);
+      setNotice("已发起下载「" + file.name + "」");
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const message = cause instanceof Error ? cause.message : "资料下载失败，请重试。";
+      const stale = cause instanceof ResourceDownloadError && (cause.status === 404 || cause.status === 409);
+      setDownloadError({ item, message, stale });
+      if (stale && action !== "detail") {
+        reload();
+        setNotice(cause.status === 409 ? "资料内容已变化，请重新选择后下载。" : message);
+      } else {
+        setNotice(message);
+      }
+    } finally {
+      pending.delete(item.id);
+      if (!controller.signal.aborted) setDownloading(new Set(pending.keys()));
+    }
   }
 
   async function confirmDelete(item: LibraryItem, signal: AbortSignal) {
@@ -335,7 +388,8 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
                     </>
                   )}
                 </div>
-              ) : <ResourceList rows={results.items} source={source} grid={grid} showOrigin={category === "gem"} onAction={edit} />}
+              ) : <ResourceList rows={results.items} source={source} grid={grid} showOrigin={category === "gem"}
+                downloading={downloading} onAction={edit} />}
               {results && results.page * results.pageSize < results.total && (
                 <>
                   {error && <p role="alert" className="ws-error">{error}</p>}
@@ -353,7 +407,9 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       {!system && action === "build" && <GemBuildDialog libraries={libraries} onClose={close} />}
       {action === "detail" && selected &&
         <ResourceDetail resource={selected} source={source} content={content}
-          onClose={close} onRefresh={() => { close(); reload(); }} onAction={(next) => edit(selected, next)} />}
+          downloading={downloading.has(selected.id)} downloadError={downloadError?.item === selected ? downloadError : undefined}
+          onClose={downloadError?.item === selected && downloadError.stale ? refreshDetail : close}
+          onRefresh={refreshDetail} onAction={(next) => edit(selected, next)} />}
       {!system && action === "edit" && selected && "fileId" in selected && (
         <EditResourceDialog key={selected.id} resource={selected} apiFetch={account.apiFetch} content={content}
           onClose={(refresh) => { close(); if (refresh) reload(); }}

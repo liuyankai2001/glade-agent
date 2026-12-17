@@ -1,6 +1,8 @@
 import asyncio
 from contextlib import aclosing
 from mimetypes import guess_type
+from typing import AsyncIterator
+
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, text, func, or_, and_, delete
@@ -446,3 +448,31 @@ class ResourcesService:
             # 3. 判断是否成功删除
             if deleted_id is None:
                 raise ResourceNotFoundError()
+
+    async  def download_resource(self,user_id:int,resource_id:int,file_id:int)->tuple[AsyncIterator[bytes],str,int]:
+        stmt = (select(File.filename,File.size_bytes,File.object_key,Resource.owner_id,Resource.file_id,Resource.source,File.storage_type)
+                .select_from(File)
+                .join(Resource,Resource.file_id==File.id)
+                .where(or_(Resource.owner_id==user_id,Resource.source == ResourceSource.SYSTEM),Resource.id==resource_id))
+        async with self._session.begin():
+            row = (await self._session.execute(stmt)).mappings().one_or_none()
+
+        if not row:
+            raise ResourceNotFoundError("资料不存在")
+
+        if file_id != row['file_id']:
+            raise ResourceChangedError("资料内容已发生变化")
+
+        stream = self._gateway.minio_gateway.download_stream(row['object_key'])
+
+        first_chunk = await anext(stream, None)
+        if not first_chunk:
+            raise RuntimeError("未读取到文件内容")
+        async def full_stream() -> AsyncIterator[bytes]:
+            async with aclosing(stream):
+                yield first_chunk
+
+                async for chunk in stream:
+                    yield chunk
+
+        return full_stream(),row["filename"],row["size_bytes"]

@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, FileJson, FileText, Pencil, Trash2 } from "lucide-react";
+import { Copy, Download, Ellipsis, FileJson, FileText, Pencil, Trash2 } from "lucide-react";
 import { Menu } from "../components/Menu";
 import { formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
 import type { ResourceAction } from "./ResourceDetail";
@@ -7,11 +7,12 @@ const dateLabel = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
 });
 
-export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
+export function ResourceList({ rows, grid, source, showOrigin, downloading, onAction }: {
   rows: LibraryItem[];
   grid: boolean;
   source: LibrarySource;
   showOrigin: boolean;
+  downloading: ReadonlySet<LibraryItem["id"]>;
   onAction: (item: LibraryItem, action: ResourceAction) => void;
 }) {
   return (
@@ -28,6 +29,7 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
         const local = "file" in item;
         const filename = local ? item.file.name : item.filename;
         const size = local ? item.file.size : item.sizeBytes;
+        const busy = downloading.has(item.id);
         const unavailable = local ? {} : { disabled: true, title: "服务器资料暂不支持此操作" };
         return (
           <article key={item.id} className="lib-columns lib-item" onClick={(event) => {
@@ -47,6 +49,9 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
             </time>
             <Menu label={item.name + " 的更多操作"} trigger={<Ellipsis />} align="right" className="ws-icon lib-op">
               <button onClick={inspect}><FileText />查看详情</button>
+              <button disabled={busy} onClick={() => onAction(item, "download")}>
+                <Download />{busy ? "下载中…" : "下载"}
+              </button>
               {source === "system" ? (
                 <button {...unavailable} onClick={() => onAction(item, "copy")}><Copy />复制到我的资料库</button>
               ) : (
