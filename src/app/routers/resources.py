@@ -5,7 +5,7 @@ from fastapi import status
 from fastapi import Path
 from starlette.responses import StreamingResponse
 
-from src.app.schemas import GetResourceContentResponse, UpdateResourceRequest
+from src.app.schemas import GetResourceContentResponse, UpdateResourceRequest, CopyResourceRequest
 from src.app.erros.resource_erros import (
     ResourceNotFoundError,
     ResourceChangedError,
@@ -274,4 +274,46 @@ async def download_resource(
             "Content-Length": str(size_bytes),
             "Cache-Control": "private, no-store"
         }
+    )
+
+@router.post(
+    "/copy-resource/{resource_id}",
+    response_model=CommonResponse,
+    status_code=status.HTTP_201_CREATED
+)
+async def copy_resource(
+        payload: CopyResourceRequest,
+        response: Response,
+        user: UserDep,
+        resource_service: ResourceServiceDep,
+        resource_id: int = Path(gt=0)
+):
+    # 1. 调用资料复制服务
+    try:
+        await resource_service.copy_resource(
+            user_id=user.id,
+            resource_id=resource_id,
+            file_id=payload.file_id
+        )
+
+    except ResourceNotFoundError:
+        response.status_code = status.HTTP_404_NOT_FOUND
+        message = "系统资料不存在！"
+
+    except ResourceChangedError:
+        response.status_code = status.HTTP_409_CONFLICT
+        message = "资料内容已发生变化，请刷新后重试！"
+
+    except Exception:
+        response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        message = "资料复制失败，请稍后重试！"
+
+    else:
+        response.status_code = status.HTTP_201_CREATED
+        message = "资料复制成功！"
+
+    # 2. 返回响应
+    return CommonResponse(
+        status_code=response.status_code,
+        message=message
     )

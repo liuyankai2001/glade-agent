@@ -64,11 +64,12 @@ function TextPreview({ content, onRefresh }: PreviewProps) {
   );
 }
 
-export function ResourceDetail({ resource, content, source, downloading, downloadError, onClose, onAction, onRefresh }: PreviewProps & {
+export function ResourceDetail({ resource, content, source, downloading, copying, actionError, onClose, onAction, onRefresh }: PreviewProps & {
   resource: LibraryItem;
   source: LibrarySource;
   downloading: boolean;
-  downloadError?: { message: string; stale: boolean };
+  copying: boolean;
+  actionError?: { message: string; stale: boolean };
   onClose: () => void;
   onAction: (action: ResourceAction) => void;
 }) {
@@ -99,12 +100,12 @@ export function ResourceDetail({ resource, content, source, downloading, downloa
       {model && source === "personal" && (
         <button {...unavailable} className="ws-outline lib-use-gem" onClick={() => onAction("use")}><FolderPlus />用于新项目</button>
       )}
-      {downloadError && <p className="ws-error" role="alert">{downloadError.message}</p>}
+      {actionError && <p className="ws-error" role="alert">{actionError.message}</p>}
       <footer className="ws-actions">
         {source === "personal" && (
           <button className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
         )}
-        {downloadError?.stale ? (
+        {actionError?.stale ? (
           <button className="ws-outline" onClick={onRefresh}>刷新列表</button>
         ) : (
           <button className="ws-outline" disabled={downloading} onClick={() => onAction("download")}>
@@ -112,7 +113,9 @@ export function ResourceDetail({ resource, content, source, downloading, downloa
           </button>
         )}
         {source === "system" ? (
-          <button {...unavailable} className="ws-primary" onClick={() => onAction("copy")}><Copy />复制到我的资料库</button>
+          <button disabled={copying || actionError?.stale} className="ws-primary" onClick={() => onAction("copy")}>
+            <Copy />{copying ? "复制中…" : "复制到我的资料库"}
+          </button>
         ) : (
           <button className="ws-outline" onClick={() => onAction(local ? "rename" : "edit")}>
             {local ? "重命名" : "编辑"}

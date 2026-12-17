@@ -3,7 +3,7 @@ import {
   ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
   Layers, Library, List, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useNavigationType } from "react-router";
 import { ConfirmDialog } from "../components/Dialog";
 import { Menu } from "../components/Menu";
@@ -11,8 +11,9 @@ import { Shell, type Account } from "../components/Shell";
 import { libraryUrl, type LibraryRoute } from "../router";
 import {
   acceptsText, categories, categoryGroup, categoryGroups, categoryPath, mainCategories, personalCopy,
-  type Category, type LibraryItem, type Resource, type ResourceLibraries,
+  type Category, type LibraryItem, type Resource, type ResourceLibraries, type ResourceSummary,
 } from "../types/workspace";
+import { copyResource, ResourceCopyError } from "./copyResource";
 import { deleteResource, pageAfterDeletion } from "./deleteResource";
 import { downloadResource, ResourceDownloadError, saveDownload } from "./downloadResource";
 import { EditResourceDialog } from "./EditResourceDialog";
@@ -112,15 +113,25 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   const [notice, setNotice] = useState("");
   const downloads = useRef(new Map<LibraryItem["id"], AbortController>());
   const [downloading, setDownloading] = useState<ReadonlySet<LibraryItem["id"]>>(new Set());
-  const [downloadError, setDownloadError] = useState<{ item: LibraryItem; message: string; stale: boolean }>();
+  const copies = useRef(new Map<number, AbortController>());
+  const [copying, setCopying] = useState<ReadonlySet<number>>(new Set());
+  const [actionError, setActionError] = useState<{ item: LibraryItem; message: string; stale: boolean }>();
+  const view = useRef({ source, category, selected });
 
   const { icon: SortIcon, name: sortLabel } = sorts.find((item) => item.value === sort)!;
 
+  useLayoutEffect(() => {
+    view.current = { source, category, selected };
+  }, [source, category, selected]);
+
   useEffect(() => {
     const pending = downloads.current;
+    const pendingCopies = copies.current;
     return () => {
       for (const controller of pending.values()) controller.abort();
       pending.clear();
+      for (const controller of pendingCopies.values()) controller.abort();
+      pendingCopies.clear();
     };
   }, []);
 
@@ -154,7 +165,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
     setSelected(undefined);
     setAction(null);
     setConfirming(false);
-    setDownloadError(undefined);
+    setActionError(undefined);
   }
 
   function refreshDetail() {
@@ -181,15 +192,18 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       setAction(next);
       return;
     }
-    if (!("file" in item)) return;
     if (next === "copy") {
       if (!system) return;
-      onSave(personalCopy(item));
-      setNotice("已复制「" + item.name + "」到我的资料库");
-      close();
+      if ("file" in item) {
+        onSave(personalCopy(item));
+        setNotice("已复制「" + item.name + "」到我的资料库");
+        close();
+      } else {
+        void copy(item);
+      }
       return;
     }
-    if (system) return;
+    if (system || !("file" in item)) return;
     if (next === "use") {
       if (item.category === "gem") onUseGem(item);
       return;
@@ -198,13 +212,47 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
     setAction(next);
   }
 
+  async function copy(item: ResourceSummary) {
+    const pending = copies.current;
+    if (pending.has(item.id)) return;
+    const controller = new AbortController();
+    pending.set(item.id, controller);
+    setCopying(new Set(pending.keys()));
+    setActionError(undefined);
+    setNotice("正在复制「" + item.name + "」…");
+    try {
+      await copyResource(account.apiFetch, item, controller.signal);
+      if (controller.signal.aborted || view.current.category !== item.category) return;
+      // 请求期间可能已打开其他详情，或切换到了个人库。
+      if (view.current.selected === item) close();
+      if (view.current.source === "personal") reload();
+      setNotice("已复制「" + item.name + "」到我的资料库");
+    } catch (cause) {
+      if (controller.signal.aborted || view.current.category !== item.category) return;
+      const message = cause instanceof Error ? cause.message : "资料复制失败，请稍后重试。";
+      const stale = cause instanceof ResourceCopyError && (cause.status === 404 || cause.status === 409);
+      if (view.current.selected === item) {
+        setActionError({ item, message, stale });
+        setNotice("");
+      } else if (stale && view.current.source === "system") {
+        reload();
+        setNotice(cause.status === 409 ? "资料内容已变化，请重新选择后复制。" : message);
+      } else {
+        setNotice(message);
+      }
+    } finally {
+      pending.delete(item.id);
+      if (!controller.signal.aborted) setCopying(new Set(pending.keys()));
+    }
+  }
+
   async function download(item: LibraryItem) {
     const pending = downloads.current;
     if (pending.has(item.id)) return;
     const controller = new AbortController();
     pending.set(item.id, controller);
     setDownloading(new Set(pending.keys()));
-    setDownloadError(undefined);
+    setActionError(undefined);
     setNotice("正在下载「" + item.name + "」…");
     try {
       const file = await downloadResource(account.apiFetch, item, controller.signal);
@@ -215,7 +263,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       if (controller.signal.aborted) return;
       const message = cause instanceof Error ? cause.message : "资料下载失败，请重试。";
       const stale = cause instanceof ResourceDownloadError && (cause.status === 404 || cause.status === 409);
-      setDownloadError({ item, message, stale });
+      setActionError({ item, message, stale });
       if (stale && action !== "detail") {
         reload();
         setNotice(cause.status === 409 ? "资料内容已变化，请重新选择后下载。" : message);
@@ -389,7 +437,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
                   )}
                 </div>
               ) : <ResourceList rows={results.items} source={source} grid={grid} showOrigin={category === "gem"}
-                downloading={downloading} onAction={edit} />}
+                downloading={downloading} copying={copying} onAction={edit} />}
               {results && results.page * results.pageSize < results.total && (
                 <>
                   {error && <p role="alert" className="ws-error">{error}</p>}
@@ -407,8 +455,9 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       {!system && action === "build" && <GemBuildDialog libraries={libraries} onClose={close} />}
       {action === "detail" && selected &&
         <ResourceDetail resource={selected} source={source} content={content}
-          downloading={downloading.has(selected.id)} downloadError={downloadError?.item === selected ? downloadError : undefined}
-          onClose={downloadError?.item === selected && downloadError.stale ? refreshDetail : close}
+          downloading={downloading.has(selected.id)} copying={"fileId" in selected && copying.has(selected.id)}
+          actionError={actionError?.item === selected ? actionError : undefined}
+          onClose={actionError?.item === selected && actionError.stale ? refreshDetail : close}
           onRefresh={refreshDetail} onAction={(next) => edit(selected, next)} />}
       {!system && action === "edit" && selected && "fileId" in selected && (
         <EditResourceDialog key={selected.id} resource={selected} apiFetch={account.apiFetch} content={content}

@@ -476,3 +476,45 @@ class ResourcesService:
                     yield chunk
 
         return full_stream(),row["filename"],row["size_bytes"]
+
+    async def copy_resource(
+            self,
+            user_id: int,
+            resource_id: int,
+            file_id: int
+    ) -> None:
+
+        # 1. 构建系统资料查询语句
+        stmt = select(Resource).where(
+            Resource.id == resource_id,
+            Resource.source == ResourceSource.SYSTEM,
+            Resource.owner_id.is_(None)
+        )
+
+        # 2. 开启事务，查询系统资料并加共享锁
+        async with self._session.begin():
+
+            original = await self._session.scalar(
+                stmt.with_for_update(read=True)
+            )
+
+            # 3. 判断系统资料是否存在
+            if original is None:
+                raise ResourceNotFoundError()
+
+            # 4. 判断文件内容是否发生变化
+            if original.file_id != file_id:
+                raise ResourceChangedError()
+
+            # 5. 创建个人资料副本
+            personal_copy = Resource(
+                owner_id=user_id,
+                source=ResourceSource.PERSONAL,
+                file_id=original.file_id,
+                category=original.category,
+                name=original.name,
+                note=original.note
+            )
+
+            # 6. 新增个人资料记录
+            self._session.add(personal_copy)

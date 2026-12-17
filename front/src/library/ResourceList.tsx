@@ -7,12 +7,13 @@ const dateLabel = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
 });
 
-export function ResourceList({ rows, grid, source, showOrigin, downloading, onAction }: {
+export function ResourceList({ rows, grid, source, showOrigin, downloading, copying, onAction }: {
   rows: LibraryItem[];
   grid: boolean;
   source: LibrarySource;
   showOrigin: boolean;
   downloading: ReadonlySet<LibraryItem["id"]>;
+  copying: ReadonlySet<number>;
   onAction: (item: LibraryItem, action: ResourceAction) => void;
 }) {
   return (
@@ -30,7 +31,7 @@ export function ResourceList({ rows, grid, source, showOrigin, downloading, onAc
         const filename = local ? item.file.name : item.filename;
         const size = local ? item.file.size : item.sizeBytes;
         const busy = downloading.has(item.id);
-        const unavailable = local ? {} : { disabled: true, title: "服务器资料暂不支持此操作" };
+        const copyPending = !local && copying.has(item.id);
         return (
           <article key={item.id} className="lib-columns lib-item" onClick={(event) => {
             if (!(event.target as HTMLElement).closest("button")) inspect();
@@ -53,7 +54,9 @@ export function ResourceList({ rows, grid, source, showOrigin, downloading, onAc
                 <Download />{busy ? "下载中…" : "下载"}
               </button>
               {source === "system" ? (
-                <button {...unavailable} onClick={() => onAction(item, "copy")}><Copy />复制到我的资料库</button>
+                <button disabled={copyPending} onClick={() => onAction(item, "copy")}>
+                  <Copy />{copyPending ? "复制中…" : "复制到我的资料库"}
+                </button>
               ) : (
                 <>
                   <button onClick={() => onAction(item, local ? "rename" : "edit")}><Pencil />{local ? "重命名" : "编辑"}</button>
