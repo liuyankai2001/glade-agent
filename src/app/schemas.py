@@ -90,6 +90,7 @@ class ResourceListItem(BaseModel):
     filename: str
     size_bytes: int
     updated_at: datetime
+    note:str|None
 
 class ResourceListData(BaseModel):
     """资料列表数据"""

@@ -5,7 +5,7 @@ import { listResources, mergeResourcePage } from "../src/library/listResources.t
 
 const query = { source: "personal", category: "gem", sort: "updated_desc", page: 1 };
 const row = {
-  id: 21, file_id: 31, source: "personal", category: "gem", name: "资料 A",
+  id: 21, file_id: 31, source: "personal", category: "gem", name: "资料 A", note: "来源说明\n第二行",
   filename: "a.json", size_bytes: 2048, updated_at: "2026-12-17T08:30:00Z",
 };
 const response = (overrides = {}) => Response.json({
@@ -30,7 +30,7 @@ test("资料列表使用登录凭证、页码和每页数量，保留搜索词�
   });
   assert.deepEqual(page, {
     items: [{
-      id: 21, fileId: 31, source: "personal", category: "gem", name: "资料 A",
+      id: 21, fileId: 31, source: "personal", category: "gem", name: "资料 A", note: row.note,
       filename: "a.json", sizeBytes: 2048, updatedAt: Date.parse(row.updated_at),
     }],
     total: 31, scopeTotal: 90, page: 2, pageSize: 30,
@@ -38,7 +38,7 @@ test("资料列表使用登录凭证、页码和每页数量，保留搜索词�
 });
 
 test("系统库不传空关键词，名称为空时用文件名展示，列表不伪造文件正文", async () => {
-  const system = { ...row, source: "system", category: "medium", name: null };
+  const system = { ...row, source: "system", category: "medium", name: null, note: null };
   const result = await listResources(async (path) => {
     const url = new URL(path, "https://example.test");
     assert.equal(url.searchParams.has("q"), false);
@@ -48,6 +48,7 @@ test("系统库不传空关键词，名称为空时用文件名展示，列表�
     return response({ items: [system] });
   }, { ...query, source: "system", category: "medium", q: "  ", sort: "updated_asc" });
   assert.equal(result.items[0].name, system.filename);
+  assert.equal(result.items[0].note, null);
   assert.equal("file" in result.items[0], false);
 });
 

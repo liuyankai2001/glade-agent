@@ -59,6 +59,7 @@ export type ResourceSummary = Readonly<{
   source: LibrarySource;
   category: Category;
   name: string;
+  note: string | null;
   filename: string;
   sizeBytes: number;
   updatedAt: number;

@@ -27,12 +27,13 @@ function readSummary(value: unknown, query: ResourceQuery): ResourceSummary {
   if (row.source !== query.source || row.category !== query.category ||
       !isCount(row.id) || !isCount(row.file_id) || !isCount(row.size_bytes) ||
       typeof row.filename !== "string" || (row.name !== null && typeof row.name !== "string") ||
-      !Number.isFinite(updatedAt)) {
+      (row.note != null && typeof row.note !== "string") || !Number.isFinite(updatedAt)) {
     throw new Error(invalidResponse);
   }
   return {
     id: row.id, fileId: row.file_id, source: query.source, category: query.category,
-    name: row.name?.trim() || row.filename, filename: row.filename, sizeBytes: row.size_bytes, updatedAt,
+    name: row.name?.trim() || row.filename, note: row.note ?? null,
+    filename: row.filename, sizeBytes: row.size_bytes, updatedAt,
   };
 }
 

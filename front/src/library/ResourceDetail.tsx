@@ -90,7 +90,7 @@ export function ResourceDetail({ resource, source, onClose, onAction }: {
         </>}
         <dt>所属分类</dt><dd>{categoryPath(resource.category)}</dd>
         <dt>更新时间</dt><dd>{new Date(resource.updatedAt).toLocaleString("zh-CN", { hour12: false })}</dd>
-        <dt>备注</dt><dd>{local ? resource.note || "未填写" : "暂不可查看"}</dd>
+        <dt>备注</dt><dd>{resource.note?.trim() ? resource.note : "未填写"}</dd>
       </dl>
       {model && source === "personal" && (
         <button {...unavailable} className="ws-outline lib-use-gem" onClick={() => onAction("use")}><FolderPlus />用于新项目</button>

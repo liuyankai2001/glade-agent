@@ -131,10 +131,11 @@ class ResourcesService:
                     Resource.file_id,
                     Resource.source,
                     Resource.category,
+                    Resource.updated_at,
                     Resource.name,
                     File.filename,
                     File.size_bytes,
-                    Resource.updated_at
+                    Resource.note
                 )
                 .join(File, Resource.file_id == File.id)
                 .where(*conditions)
