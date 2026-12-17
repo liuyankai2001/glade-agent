@@ -13,12 +13,14 @@ import {
   acceptsText, categories, categoryGroup, categoryGroups, categoryPath, mainCategories, personalCopy,
   type Category, type LibraryItem, type Resource, type ResourceLibraries,
 } from "../types/workspace";
+import { EditResourceDialog } from "./EditResourceDialog";
 import { GemBuildDialog } from "./GemBuildDialog";
 import { LibraryTabs } from "./LibraryTabs";
 import { listResources, mergeResourcePage, type ResourcePage, type ResourceQuery } from "./listResources";
 import { ResourceDetail, type ResourceAction } from "./ResourceDetail";
 import { RenameDialog, ResourceDialog } from "./ResourceDialog";
 import { ResourceList } from "./ResourceList";
+import { useResourceContent } from "./useResourceContent";
 import "./library.css";
 
 const symbols = { gem: Box, medium: FlaskConical, genome: Dna, protein: Activity };
@@ -103,6 +105,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   const [selected, setSelected] = useState<LibraryItem>();
   const local = selected && "file" in selected ? selected : undefined;
   const [action, setAction] = useState<ResourceAction | "add" | "build" | null>(null);
+  const content = useResourceContent(account.apiFetch, action === "detail" || action === "edit" ? selected : undefined);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -141,7 +144,8 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   }
 
   function edit(item: LibraryItem, next: ResourceAction) {
-    if (next === "detail") {
+    if (next === "detail" || (next === "edit" && !system && "fileId" in item && item.source === "personal")) {
+      setNotice("");
       setSelected(item);
       setAction(next);
       return;
@@ -223,7 +227,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   return (
     <div className={`glade ws-library is-${category}`}>
       <Shell account={account} navigation={navigation}
-        footerNote={system ? "系统资料只读。" : "上传的资料保存在服务器上，当前可查看资料摘要。"}
+        footerNote={system ? "系统资料只读。" : "上传的资料和保存的修改会同步到服务器。"}
         breadcrumb={<><Library />资料库{group && <><ChevronRight />{group.label}</>}</>}
         actions={<small className="ws-row lib-private">
           {system ? <><ShieldCheck />系统预置 · 只读</> : <><LockKeyhole />仅自己可见</>}
@@ -323,7 +327,13 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
       </Shell>
       {!system && action === "build" && <GemBuildDialog libraries={libraries} onClose={close} />}
       {action === "detail" && selected &&
-        <ResourceDetail resource={selected} source={source} onClose={close} onAction={(next) => edit(selected, next)} />}
+        <ResourceDetail resource={selected} source={source} content={content}
+          onClose={close} onRefresh={() => { close(); reload(); }} onAction={(next) => edit(selected, next)} />}
+      {!system && action === "edit" && selected && "fileId" in selected && (
+        <EditResourceDialog key={selected.id} resource={selected} apiFetch={account.apiFetch} content={content}
+          onClose={(refresh) => { close(); if (refresh) reload(); }}
+          onSaved={() => { close(); setNotice("资料修改成功！"); reload(); }} />
+      )}
       {!system && action === "rename" && local && <RenameDialog resource={local} onClose={close} onSave={save} />}
       {!system && (action === "add" || (action === "replace" && local)) &&
         <ResourceDialog apiFetch={account.apiFetch} category={category} existing={action === "replace" ? local : undefined}

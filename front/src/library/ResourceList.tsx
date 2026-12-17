@@ -51,7 +51,7 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
                 <button {...unavailable} onClick={() => onAction(item, "copy")}><Copy />复制到我的资料库</button>
               ) : (
                 <>
-                  <button {...unavailable} onClick={() => onAction(item, "rename")}><Pencil />重命名</button>
+                  <button onClick={() => onAction(item, local ? "rename" : "edit")}><Pencil />{local ? "重命名" : "编辑"}</button>
                   <button {...unavailable} onClick={() => onAction(item, "replace")}>
                     <Replace />{acceptsText(item.category) ? "替换序列" : "替换文件"}
                   </button>

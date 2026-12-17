@@ -105,3 +105,16 @@ class ListResourcesResponse(CommonResponse):
     """获取资料列表响应"""
 
     data: ResourceListData
+
+class GetResourceContentResponse(CommonResponse):
+    """获取资料内容响应"""
+
+    content: str
+
+
+class UpdateResourceRequest(BaseModel):
+    """修改资料请求"""
+    name: str | None = Field(default=None, pattern=r"\S")
+    sequence: str | None = Field(default=None, pattern=r"\S", repr=False)
+    note: str | None = None
+    file_id: int | None = Field(default=None, gt=0)

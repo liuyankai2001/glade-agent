@@ -1,8 +1,15 @@
 import asyncio
+from contextlib import aclosing
 from mimetypes import guess_type
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text, func, or_
+from sqlalchemy import select, text, func, or_, and_
+
+from src.app.erros.resource_erros import (
+    ResourceNotFoundError,
+    ResourceChangedError,
+    ResourcePreviewError
+)
 
 from src.app.schemas import ResourceListData, ResourceListItem
 from src.app.models.files import File
@@ -11,7 +18,18 @@ from src.app.models.enums import ResourceCategory
 from src.gateways.gateway import GateWay
 from src.app.models.resources import Resource
 from src.app.models.enums import ResourceCategory, ResourceSource
+from io import BytesIO
 
+
+TEXT_CATEGORIES = {
+    ResourceCategory.PROTEIN.value,
+    ResourceCategory.PROMOTER.value,
+    ResourceCategory.TERMINATOR.value,
+    ResourceCategory.RBS.value,
+    ResourceCategory.REPLICATION.value,
+    ResourceCategory.RESISTANCE.value,
+    ResourceCategory.GAP.value
+}
 
 class ResourcesService:
 
@@ -199,3 +217,207 @@ class ResourcesService:
                 page=page,
                 page_size=page_size
             )
+
+    async def get_resource_content(
+            self,
+            user_id: int,
+            resource_id: int,
+            file_id: int
+    ) -> str:
+
+        # 1. 查询资料及其关联的文件信息
+        stmt = (
+            select(
+                Resource.id,
+                Resource.file_id,
+                Resource.category,
+                Resource.source,
+                File.filename,
+                File.size_bytes,
+                File.content_type,
+                File.storage_type,
+                File.object_key
+            )
+            .join(File, Resource.file_id == File.id)
+            .where(
+                Resource.id == resource_id,
+                or_(
+                    Resource.source == ResourceSource.SYSTEM,
+                    and_(
+                        Resource.source == ResourceSource.PERSONAL,
+                        Resource.owner_id == user_id
+                    )
+                )
+            )
+        )
+
+        async with self._session.begin():
+            result = await self._session.execute(stmt)
+            row = result.mappings().one_or_none()
+
+        if row is None:
+            raise ResourceNotFoundError()
+
+        # 2. 校验文件是否已被替换
+        if row["file_id"] != file_id:
+            raise ResourceChangedError()
+
+        # 3. 校验资料分类是否支持内容预览
+        preview_categories = {
+            ResourceCategory.PROTEIN.value,
+            ResourceCategory.PROMOTER.value,
+            ResourceCategory.TERMINATOR.value,
+            ResourceCategory.RBS.value,
+            ResourceCategory.REPLICATION.value,
+            ResourceCategory.RESISTANCE.value,
+            ResourceCategory.GAP.value
+        }
+
+        if row["category"] not in preview_categories:
+            raise ResourcePreviewError("该资料分类不支持内容预览！")
+
+        # 4. 校验文件大小是否超过预览限制
+        max_preview_size = 10 * 1024
+
+        if row["size_bytes"] > max_preview_size:
+            raise ResourcePreviewError("文件大小超过 10 KB，暂不支持预览！")
+
+        # 5. 从 MinIO 中读取文件内容
+        if row["storage_type"] != "minio" or not row["object_key"]:
+            raise ResourcePreviewError("该资料暂不支持预览！")
+
+        content = bytearray()
+
+        async with aclosing(
+                self._gateway.minio_gateway.download_stream(
+                    object_name=row["object_key"],
+                    chunk_size=4096
+                )
+        ) as stream:
+            async for chunk in stream:
+                # 校验实际读取的文件大小
+                if len(content) + len(chunk) > max_preview_size:
+                    raise ResourcePreviewError("文件大小超过 10 KB，暂不支持预览！")
+
+                content.extend(chunk)
+
+        # 校验文件是否完整
+        if len(content) != row["size_bytes"]:
+            raise ResourcePreviewError("文件大小与记录不一致，暂不支持预览！")
+
+        # 6. 将字节数据解码为 UTF-8 文本
+        try:
+            content_text = content.decode("utf-8-sig")
+        except UnicodeDecodeError as e:
+            raise ResourcePreviewError("文件不是有效的 UTF-8 文本，无法预览！") from e
+
+        # 检查是否包含空字符
+        if "\x00" in content_text:
+            raise ResourcePreviewError("文件包含异常字符，无法预览！")
+
+        return content_text
+
+    async def update_resource(
+            self,
+            user_id: int,
+            resource_id: int,
+            name: str | None = None,
+            sequence: str | None = None,
+            note: str | None = None,
+            file_id: int | None = None
+    ) -> None:
+
+        # 1. 查询当前用户的个人资料
+        stmt = select(Resource).where(
+            Resource.id == resource_id,
+            Resource.owner_id == user_id,
+            Resource.source == ResourceSource.PERSONAL
+        )
+
+        # 修改正文时，仅匹配支持文本编辑的分类
+        if sequence is not None:
+            stmt = stmt.where(Resource.category.in_(TEXT_CATEGORIES))
+
+        async with self._session.begin():
+
+            # 2. 获取资料并加行锁
+            resource = await self._session.scalar(
+                stmt.with_for_update()
+            )
+
+            if resource is None:
+                raise ResourceNotFoundError()
+
+            if sequence is not None and resource.file_id != file_id:
+                raise ResourceChangedError()
+
+            # 3. 修改资料名称和备注
+            if name is not None:
+                resource.name = name.strip()
+
+            if note is not None:
+                resource.note = note.strip()
+
+            # 4. 如果没有修改序列，直接结束
+            if sequence is None:
+                return
+
+            # 5. 查询原文件记录
+            old_file = await self._session.get(File, resource.file_id)
+
+            if old_file is None:
+                raise ResourceNotFoundError()
+
+            # 6. 将文本转换为字节并计算 SHA256
+            data = sequence.encode("utf-8")
+
+            with BytesIO(data) as stream:
+                file_sha256 = calculate_file_sha256(stream)
+
+                # 文件内容未发生变化
+                if file_sha256 == old_file.sha256:
+                    return
+
+                # 7. 获取 PostgreSQL 事务级咨询锁
+                lock_id = int(file_sha256[:15], 16)
+
+                await self._session.execute(
+                    text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                    {"lock_id": lock_id}
+                )
+
+                # 8. 查询是否存在相同内容的文件
+                stmt = select(File.object_key).where(
+                    File.sha256 == file_sha256,
+                    File.storage_type == "minio",
+                    File.object_key.is_not(None)
+                ).limit(1)
+
+                object_key = await self._session.scalar(stmt)
+
+                # 9. 按需上传至 MinIO
+                if not object_key:
+                    object_key = f"objects/{file_sha256[:2]}/{file_sha256}"
+
+                    await self._gateway.minio_gateway.upload_file(
+                        object_name=object_key,
+                        file=stream,
+                        size=len(data),
+                        content_type="text/plain"
+                    )
+
+            # 10. 新增 files 记录
+            new_file = File(
+                filename=old_file.filename,
+                sha256=file_sha256,
+                size_bytes=len(data),
+                content_type="text/plain",
+                storage_type="minio",
+                object_key=object_key
+            )
+
+            self._session.add(new_file)
+            await self._session.flush()
+
+            # 11. 更新资料关联的文件 ID
+            resource.file_id = new_file.id

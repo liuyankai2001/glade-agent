@@ -1,6 +1,13 @@
 from fastapi import APIRouter, UploadFile, Response, Form, Query
 from fastapi import status
+from fastapi import Path
 
+from src.app.schemas import GetResourceContentResponse, UpdateResourceRequest
+from src.app.erros.resource_erros import (
+    ResourceNotFoundError,
+    ResourceChangedError,
+    ResourcePreviewError
+)
 from src.app.dependences import ResourceServiceDep, UserDep
 from src.app.schemas import UploadResourceRequest, CommonResponse, ListResourcesRequest,ListResourcesResponse
 
@@ -73,4 +80,116 @@ async def list_resources(
         status_code=response.status_code,
         message="获取资料列表成功！",
         data=data
+    )
+
+@router.get("/{resource_id}/content")
+async def get_resource_content(
+        response: Response,
+        user: UserDep,
+        resource_service: ResourceServiceDep,
+        resource_id: int = Path(gt=0),
+        file_id: int = Query(gt=0)
+):
+    # 1. 调用资料内容获取服务
+    try:
+        content = await resource_service.get_resource_content(
+            user_id=user.id,
+            resource_id=resource_id,
+            file_id=file_id
+        )
+
+    except ResourceNotFoundError:
+        response.status_code = status.HTTP_404_NOT_FOUND
+        return CommonResponse(
+            status_code=response.status_code,
+            message="资料不存在！"
+        )
+
+    except ResourceChangedError:
+        response.status_code = status.HTTP_409_CONFLICT
+        return CommonResponse(
+            status_code=response.status_code,
+            message="资料内容已发生变化，请刷新后重试！"
+        )
+
+    except ResourcePreviewError as e:
+        response.status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+        return CommonResponse(
+            status_code=response.status_code,
+            message=str(e)
+        )
+
+    except Exception:
+        response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        return CommonResponse(
+            status_code=response.status_code,
+            message="获取资料内容失败，请稍后重试！"
+        )
+
+    # 2. 返回资料内容
+    response.status_code = status.HTTP_200_OK
+
+    return GetResourceContentResponse(
+        status_code=response.status_code,
+        message="获取资料内容成功！",
+        content=content
+    )
+
+
+@router.patch("/update-resource/{resource_id}", response_model=CommonResponse)
+async def update_resource(
+        payload: UpdateResourceRequest,
+        response: Response,
+        user: UserDep,
+        resource_service: ResourceServiceDep,
+        resource_id: int = Path(gt=0)
+):
+    # 1. 校验是否提供了需要修改的字段
+    if payload.name is None and payload.sequence is None and payload.note is None:
+        response.status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+        return CommonResponse(
+            status_code=response.status_code,
+            message="至少需要提供一个修改字段！"
+        )
+
+    # 新增：修改序列时必须提供 file_id
+    if payload.sequence is not None and payload.file_id is None:
+        response.status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+        return CommonResponse(
+            status_code=response.status_code,
+            message="修改序列时必须提供文件ID！"
+        )
+
+    # 2. 调用资料修改服务
+    try:
+        await resource_service.update_resource(
+            user_id=user.id,
+            resource_id=resource_id,
+            name=payload.name,
+            sequence=payload.sequence,
+            note=payload.note,
+            file_id=payload.file_id  # 新增
+        )
+
+    except ResourceNotFoundError:
+        response.status_code = status.HTTP_404_NOT_FOUND
+        message = "资料不存在！"
+
+    # 新增：捕获文件版本冲突异常
+    except ResourceChangedError:
+        response.status_code = status.HTTP_409_CONFLICT
+        message = "资料内容已发生变化，请刷新后重试！"
+
+    except Exception:
+        response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        message = "资料修改失败，请稍后重试！"
+
+    else:
+        response.status_code = status.HTTP_200_OK
+        message = "资料修改成功！"
+
+    # 3. 返回响应
+    return CommonResponse(
+        status_code=response.status_code,
+        message=message
     )

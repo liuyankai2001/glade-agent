@@ -1,26 +1,21 @@
 import { Copy, FileText, FolderPlus, Replace, TextSelect, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "../components/Dialog";
 import { acceptsText, categoryPath, formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
+import type { ResourceContent } from "./useResourceContent";
 
-export type ResourceAction = "detail" | "rename" | "replace" | "delete" | "copy" | "use";
+export type ResourceAction = "detail" | "edit" | "rename" | "replace" | "delete" | "copy" | "use";
 
-function TextPreview({ file }: { file: File }) {
-  const [text, setText] = useState<string>();
-  const [error, setError] = useState(false);
+type PreviewProps = {
+  content: ResourceContent;
+  onRefresh: () => void;
+};
+
+function TextPreview({ content, onRefresh }: PreviewProps) {
+  const { text, error, status, retry } = content;
   const [expanded, setExpanded] = useState(false);
   const [long, setLong] = useState(false);
   const body = useRef<HTMLPreElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    file.text().then((value) => {
-      if (!active) return;
-      if (value.includes("\u0000")) setError(true);
-      else setText(value);
-    }, () => { if (active) setError(true); });
-    return () => { active = false; };
-  }, [file]);
 
   useLayoutEffect(() => {
     const el = body.current;
@@ -48,8 +43,17 @@ function TextPreview({ file }: { file: File }) {
         <h3>序列内容</h3>
         {text && <button onClick={selectText}><TextSelect />全选</button>}
       </div>
-      {error ? <p className="ws-error" role="alert">无法读取正文，请检查文件是否为文本文件。</p>
-        : text === undefined ? <p role="status">正在读取…</p>
+      {error ? (
+        <>
+          <p className={status === 422 ? "ws-hint" : "ws-error"} role="alert">{error.message}</p>
+          {status === 404 || status === 409 ? (
+            <button type="button" onClick={onRefresh}>刷新列表</button>
+          ) : status !== 422 && (
+            <button type="button" onClick={retry}>重试</button>
+          )}
+        </>
+      ) : text === undefined ? <p role="status">正在读取…</p>
+        : text === "" ? <p className="ws-hint">文件内容为空。</p>
         : <pre className={expanded ? "" : "folded"} ref={body}>{text}</pre>}
       {long && (
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -60,7 +64,7 @@ function TextPreview({ file }: { file: File }) {
   );
 }
 
-export function ResourceDetail({ resource, source, onClose, onAction }: {
+export function ResourceDetail({ resource, content, source, onClose, onAction, onRefresh }: PreviewProps & {
   resource: LibraryItem;
   source: LibrarySource;
   onClose: () => void;
@@ -78,12 +82,10 @@ export function ResourceDetail({ resource, source, onClose, onAction }: {
         <span className="ws-symbol"><FileText /></span>
         <div><strong>{resource.name}</strong><small>{filename} · {formatSize(size)}</small></div>
       </div>
-      {showText && (local ? <TextPreview file={resource.file} /> : (
-        <section className="lib-preview">
-          <h3>序列内容</h3>
-          <p className="ws-hint">暂时无法预览服务器上的文件正文。</p>
-        </section>
-      ))}
+      {showText && (
+        <TextPreview key={local ? `local-${resource.id}-${resource.updatedAt}` : `${resource.id}-${resource.fileId}`}
+          content={content} onRefresh={onRefresh} />
+      )}
       <dl className="lib-fields">
         {(source === "system" || model) && <>
           <dt>资料来源</dt><dd>{resourceOrigin(resource, source)}{source === "system" && " · 只读"}</dd>
@@ -101,7 +103,9 @@ export function ResourceDetail({ resource, source, onClose, onAction }: {
         ) : (
           <>
             <button {...unavailable} className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
-            <button {...unavailable} className="ws-outline" onClick={() => onAction("rename")}>重命名</button>
+            <button className="ws-outline" onClick={() => onAction(local ? "rename" : "edit")}>
+              {local ? "重命名" : "编辑"}
+            </button>
             <button {...unavailable} className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
           </>
         )}
