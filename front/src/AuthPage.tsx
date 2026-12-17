@@ -1,4 +1,6 @@
-import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useNavigate } from "react-router";
+import { createAuthClient, refreshAccessToken, type AuthClient } from "./authClient";
 import { readAuthSession, useRegisterEmailCode, writeAuthSession } from "./useRegisterEmailCode";
 import { Workspace } from "./workspace/Workspace";
 import type { User as CurrentUser } from "./types/workspace";
@@ -19,14 +21,15 @@ type AuthResponse = {
 type Session =
   | { status: "checking" }
   | { status: "signed-out"; error?: string }
-  | { status: "loading-user"; accessToken: string }
-  | { status: "user-error"; accessToken: string }
-  | { status: "authenticated"; accessToken: string; user: CurrentUser };
+  | { status: "loading-user"; client: AuthClient }
+  | { status: "user-error"; client: AuthClient }
+  | { status: "authenticated"; client: AuthClient; user: CurrentUser };
 
 const robotUrl = `${import.meta.env.BASE_URL}glade-robot.webp`;
 const authModeKey = "glade.auth.mode";
 
 export function AuthPage() {
+  const navigate = useNavigate();
   const [mode, setMode] = useState<AuthMode>(() =>
     readAuthSession(authModeKey) === "register" ? "register" : "login",
   );
@@ -34,35 +37,36 @@ export function AuthPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const emailCode = useRegisterEmailCode();
+  const client = "client" in session ? session.client : null;
+
+  const signOut = useCallback((error?: string) => {
+    setMode("login");
+    writeAuthSession(authModeKey, "login");
+    setSession({ status: "signed-out", error });
+  }, []);
+
+  const startSession = useCallback((accessToken: string) => {
+    setLogoutFailed(false);
+    setSession({ status: "loading-user", client: createAuthClient(accessToken, signOut) });
+  }, [signOut]);
+
+  useEffect(() => () => client?.close(), [client]);
+
+  useEffect(() => {
+    if (session.status === "authenticated" && !isSubmitting) {
+      return session.client.watchActivity(window);
+    }
+  }, [session, isSubmitting]);
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function restoreSession() {
       try {
-        const response = await fetch("/api/auth/refresh", {
-          method: "POST",
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
+        const accessToken = await refreshAccessToken(controller.signal);
         if (controller.signal.aborted) return;
-
-        if (response.status === 401) {
-          setMode("login");
-          writeAuthSession(authModeKey, "login");
-          setSession({ status: "signed-out" });
-          return;
-        }
-
-        if (response.status !== 200) throw new Error("Session refresh failed");
-
-        const { access_token }: { access_token?: unknown } = await response.json();
-        if (controller.signal.aborted) return;
-        if (typeof access_token !== "string" || !access_token.trim()) {
-          throw new Error("Invalid session refresh response");
-        }
-
-        setSession({ status: "loading-user", accessToken: access_token });
+        if (accessToken) startSession(accessToken);
+        else signOut();
       } catch {
         if (!controller.signal.aborted) {
           setSession({ status: "signed-out", error: "恢复登录失败，请刷新页面重试。" });
@@ -72,28 +76,17 @@ export function AuthPage() {
 
     void restoreSession();
     return () => controller.abort();
-  }, []);
+  }, [signOut, startSession]);
 
   useEffect(() => {
     if (session.status !== "loading-user") return;
-    const { accessToken } = session;
+    const { client } = session;
     const controller = new AbortController();
 
     async function loadCurrentUser() {
       try {
-        const response = await fetch("/api/auth/me", {
-          method: "GET",
-          headers: { Authorization: `Bearer ${accessToken}` },
-          signal: controller.signal,
-        });
+        const response = await client.apiFetch("/api/auth/me", { signal: controller.signal });
         if (controller.signal.aborted) return;
-
-        if (response.status === 401) {
-          setMode("login");
-          writeAuthSession(authModeKey, "login");
-          setSession({ status: "signed-out", error: "登录已失效，请重新登录。" });
-          return;
-        }
         if (response.status !== 200) throw new Error("User request failed");
 
         const { id, username, email }: Partial<CurrentUser> = await response.json();
@@ -109,20 +102,17 @@ export function AuthPage() {
           throw new Error("Invalid user response");
         }
 
-        setSession({ status: "authenticated", accessToken, user: { id, username, email } });
+        setSession({ status: "authenticated", client, user: { id, username, email } });
       } catch {
-        if (!controller.signal.aborted) setSession({ status: "user-error", accessToken });
+        if (!controller.signal.aborted) {
+          setSession((current) => current === session ? { status: "user-error", client } : current);
+        }
       }
     }
 
     void loadCurrentUser();
     return () => controller.abort();
   }, [session]);
-
-  function loadUser(accessToken: string) {
-    setLogoutFailed(false);
-    setSession({ status: "loading-user", accessToken });
-  }
 
   function changeMode(option: AuthMode) {
     setMode(option);
@@ -141,8 +131,10 @@ export function AuthPage() {
       });
       if (response.status !== 204) throw new Error("Logout failed");
 
-      setSession({ status: "signed-out" });
-      changeMode("login");
+      client?.close();
+      signOut();
+      // 仅主动退出时清除当前位置，恢复会话和重新登录都保留原地址。
+      void navigate("/", { replace: true });
     } catch {
       setLogoutFailed(true);
     } finally {
@@ -155,6 +147,7 @@ export function AuthPage() {
       <Workspace
         key={session.user.id}
         user={session.user}
+        apiFetch={session.client.apiFetch}
         onLogout={handleLogout}
         loggingOut={isSubmitting}
         logoutFailed={logoutFailed}
@@ -181,7 +174,10 @@ export function AuthPage() {
               className="auth-submit"
               type="button"
               disabled={isSubmitting}
-              onClick={() => loadUser(session.accessToken)}
+              onClick={() => {
+                setLogoutFailed(false);
+                setSession({ status: "loading-user", client: session.client });
+              }}
             >
               重新加载
             </button>
@@ -213,7 +209,7 @@ export function AuthPage() {
               emailCode={emailCode}
               isSubmitting={isSubmitting}
               onSubmitting={setIsSubmitting}
-              onAuthenticated={loadUser}
+              onAuthenticated={startSession}
             />
           </>
         )}

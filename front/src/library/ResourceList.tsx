@@ -1,6 +1,6 @@
 import { Copy, Ellipsis, FileJson, FileText, Pencil, Replace, Trash2 } from "lucide-react";
 import { Menu } from "../components/Menu";
-import { acceptsText, formatSize, resourceOrigin, type LibrarySource, type Resource } from "../types/workspace";
+import { acceptsText, formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
 import type { ResourceAction } from "./ResourceDetail";
 
 const dateLabel = new Intl.DateTimeFormat("zh-CN", {
@@ -8,11 +8,11 @@ const dateLabel = new Intl.DateTimeFormat("zh-CN", {
 });
 
 export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
-  rows: Resource[];
+  rows: LibraryItem[];
   grid: boolean;
   source: LibrarySource;
   showOrigin: boolean;
-  onAction: (item: Resource, action: ResourceAction) => void;
+  onAction: (item: LibraryItem, action: ResourceAction) => void;
 }) {
   return (
     <div className={`${grid ? "lib-grid" : "lib-list"}${showOrigin ? " lib-with-origin" : ""}`}>
@@ -25,15 +25,19 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
       {rows.map((item) => {
         const inspect = () => onAction(item, "detail");
         const origin = showOrigin ? resourceOrigin(item, source) : "";
+        const local = "file" in item;
+        const filename = local ? item.file.name : item.filename;
+        const size = local ? item.file.size : item.sizeBytes;
+        const unavailable = local ? {} : { disabled: true, title: "服务器资料暂不支持此操作" };
         return (
           <article key={item.id} className="lib-columns lib-item" onClick={(event) => {
             if (!(event.target as HTMLElement).closest("button")) inspect();
           }}>
             <button className="lib-file" title={item.name} onClick={inspect}>
-              <span className="ws-symbol">{item.file.name.toLowerCase().endsWith(".json") ? <FileJson /> : <FileText />}</span>
+              <span className="ws-symbol">{filename.toLowerCase().endsWith(".json") ? <FileJson /> : <FileText />}</span>
               <span className="ws-copy">
                 <strong>{item.name}</strong>
-                <small>{item.pasted ? "粘贴录入" : item.file.name} · {formatSize(item.file.size)}</small>
+                <small>{local && item.pasted ? "粘贴录入" : filename} · {formatSize(size)}</small>
                 {showOrigin && !grid && <small className="lib-mobile-origin">{origin}</small>}
               </span>
             </button>
@@ -44,15 +48,15 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
             <Menu label={item.name + " 的更多操作"} trigger={<Ellipsis />} align="right" className="ws-icon lib-op">
               <button onClick={inspect}><FileText />查看详情</button>
               {source === "system" ? (
-                <button onClick={() => onAction(item, "copy")}><Copy />复制到我的资料库</button>
+                <button {...unavailable} onClick={() => onAction(item, "copy")}><Copy />复制到我的资料库</button>
               ) : (
                 <>
-                  <button onClick={() => onAction(item, "rename")}><Pencil />重命名</button>
-                  <button onClick={() => onAction(item, "replace")}>
+                  <button {...unavailable} onClick={() => onAction(item, "rename")}><Pencil />重命名</button>
+                  <button {...unavailable} onClick={() => onAction(item, "replace")}>
                     <Replace />{acceptsText(item.category) ? "替换序列" : "替换文件"}
                   </button>
                   <hr />
-                  <button className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
+                  <button {...unavailable} className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
                 </>
               )}
             </Menu>

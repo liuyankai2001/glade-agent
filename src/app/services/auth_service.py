@@ -279,7 +279,8 @@ class AuthService:
             return None
 
         # 3. 查询用户
-        user = await self._session.get(User, user_id)
+        async with self._session.begin():
+            user = await self._session.get(User, user_id)
 
         # 4. 判断用户是否存在、是否被停用
         if user is None or not user.is_active:

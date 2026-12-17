@@ -7,7 +7,7 @@ from fastapi import status
 from src.app.models.users import User
 from src.infra.postgresql_db.db import get_async_session
 from src.app.services.auth_service import AuthService
-from src.app.services.resource_service import ResourceService
+from src.app.services.resources_service import ResourcesService
 from src.gateways.gateway import GateWay
 
 
@@ -50,14 +50,14 @@ async def get_current_user(
 UserDep = Annotated[User, Depends(get_current_user)]
 
 
-def get_resources_service(session: SessionDep) -> ResourceService:
-    return ResourceService(
+def get_resources_service(session: SessionDep) -> ResourcesService:
+    return ResourcesService(
         session=session,
         gateway=GateWay()
     )
 
 
 ResourceServiceDep = Annotated[
-    ResourceService,
+    ResourcesService,
     Depends(get_resources_service)
 ]

@@ -52,8 +52,23 @@ export type Resource = Attachment & Readonly<{
 export type LibrarySource = "personal" | "system";
 export type ResourceLibraries = Readonly<Record<LibrarySource, readonly Resource[]>>;
 
-export function resourceOrigin(item: Resource, source: LibrarySource) {
+// 列表接口只返回摘要，文件正文仍由持有 File 的本地资料提供。
+export type ResourceSummary = Readonly<{
+  id: number;
+  fileId: number;
+  source: LibrarySource;
+  category: Category;
+  name: string;
+  filename: string;
+  sizeBytes: number;
+  updatedAt: number;
+}>;
+
+export type LibraryItem = Resource | ResourceSummary;
+
+export function resourceOrigin(item: LibraryItem, source: LibrarySource) {
   if (source === "system") return "系统预置";
+  if ("fileId" in item) return "个人资料";
   if (item.origin === "system-copy") return "系统复制";
   if (item.origin === "generated") return "工具生成";
   return item.pasted ? "粘贴录入" : "本地上传";

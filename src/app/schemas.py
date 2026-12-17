@@ -1,6 +1,9 @@
 from fastapi import UploadFile
 from pydantic import BaseModel, Field,EmailStr
+from datetime import datetime
+from typing import Literal
 
+from src.app.models.enums import ResourceCategory, ResourceSource
 from src.app.models.enums import ResourceCategory
 
 
@@ -64,3 +67,40 @@ class CommonResponse(BaseModel):
 
     status_code: int
     message: str
+
+
+class ListResourcesRequest(BaseModel):
+    """获取资料列表请求"""
+
+    source: ResourceSource
+    category: ResourceCategory | None = None
+    q: str | None = None
+    sort: Literal["updated_desc", "updated_asc", "name_asc"] = "updated_desc"
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=30, ge=1, le=100)
+
+class ResourceListItem(BaseModel):
+    """单条资料摘要"""
+
+    id: int
+    file_id: int
+    source: ResourceSource
+    category: ResourceCategory
+    name: str | None
+    filename: str
+    size_bytes: int
+    updated_at: datetime
+
+class ResourceListData(BaseModel):
+    """资料列表数据"""
+
+    items: list[ResourceListItem]
+    total: int
+    page: int
+    page_size: int
+    scope_total: int
+
+class ListResourcesResponse(CommonResponse):
+    """获取资料列表响应"""
+
+    data: ResourceListData

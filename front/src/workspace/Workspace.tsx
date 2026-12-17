@@ -1,8 +1,10 @@
 import { Activity, ChevronRight, ClipboardList, Folder } from "lucide-react";
 import { useReducer, useState } from "react";
+import { useNavigate } from "react-router";
 import { Shell, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
+import { libraryUrl, WorkspaceRoutes } from "../router";
 import { localId, snapshot, type Attachment, type Draft, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
@@ -18,13 +20,14 @@ export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
   const libraries: ResourceLibraries = { personal: state.resources, system: systemResources };
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [library, setLibrary] = useState(false);
+  const goTo = useNavigate();
   const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
   const project = activeProject(state);
   const chat = project?.conversations.find((item) => item.id === project.activeConversation);
   const close = () => setDialog(null);
   const create = () => setDialog({ type: "create" });
-  const openLibrary = () => setLibrary(true);
+  const openLibrary = () => { void goTo(libraryUrl()); };
+  const goHome = () => { void goTo("/"); };
 
   const navigate: Navigate = (projectId, conversationId) => {
     dispatch({ type: "open", projectId, conversationId });
@@ -41,23 +44,10 @@ export function Workspace(account: Account) {
     });
   }
 
-  if (library) {
-    return (
-      <LibraryPage account={account} libraries={libraries}
-        onSave={(resource) => dispatch({ type: "save-resource", resource })}
-        onDelete={(id) => dispatch({ type: "delete-resource", id })}
-        onUseGem={(item) => {
-          setLibrary(false);
-          setDialog({ type: "create", gem: snapshot(item) });
-        }}
-        onBack={() => setLibrary(false)} />
-    );
-  }
-
   let number = state.projects.length + 1;
   while (state.projects.some((item) => item.name === "项目 " + number)) number++;
 
-  return (
+  const home = (
     <div className="glade">
       <Shell account={account}
         navigation={(hide) => (
@@ -108,5 +98,18 @@ export function Workspace(account: Account) {
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
       )}
     </div>
+  );
+
+  return (
+    <WorkspaceRoutes home={home} library={(route) => (
+      <LibraryPage route={route} account={account} libraries={libraries}
+        onSave={(resource) => dispatch({ type: "save-resource", resource })}
+        onDelete={(id) => dispatch({ type: "delete-resource", id })}
+        onUseGem={(item) => {
+          goHome();
+          setDialog({ type: "create", gem: snapshot(item) });
+        }}
+        onBack={goHome} />
+    )} />
   );
 }

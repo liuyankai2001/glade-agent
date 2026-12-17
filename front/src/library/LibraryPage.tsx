@@ -3,16 +3,19 @@ import {
   ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
   Layers, Library, List, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { useNavigate, useNavigationType } from "react-router";
 import { ConfirmDialog } from "../components/Dialog";
 import { Menu } from "../components/Menu";
 import { Shell, type Account } from "../components/Shell";
+import { libraryUrl, type LibraryRoute } from "../router";
 import {
-  acceptsText, categories, categoryGroup, categoryGroups, categoryPath, libraryItems, mainCategories, personalCopy,
-  type Category, type LibrarySource, type Resource, type ResourceLibraries,
+  acceptsText, categories, categoryGroup, categoryGroups, categoryPath, mainCategories, personalCopy,
+  type Category, type LibraryItem, type Resource, type ResourceLibraries,
 } from "../types/workspace";
 import { GemBuildDialog } from "./GemBuildDialog";
 import { LibraryTabs } from "./LibraryTabs";
+import { listResources, mergeResourcePage, type ResourcePage, type ResourceQuery } from "./listResources";
 import { ResourceDetail, type ResourceAction } from "./ResourceDetail";
 import { RenameDialog, ResourceDialog } from "./ResourceDialog";
 import { ResourceList } from "./ResourceList";
@@ -21,12 +24,64 @@ import "./library.css";
 const symbols = { gem: Box, medium: FlaskConical, genome: Dna, protein: Activity };
 const groupSymbols = { parts: Blocks, plasmidComponents: Puzzle };
 const sorts = [
-  { name: "最近更新", icon: ArrowDownWideNarrow },
-  { name: "最早更新", icon: ArrowUpWideNarrow },
-  { name: "名称排序", icon: ArrowDownAZ },
-];
+  { value: "updated_desc", name: "最近更新", icon: ArrowDownWideNarrow },
+  { value: "updated_asc", name: "最早更新", icon: ArrowUpWideNarrow },
+  { value: "name_asc", name: "名称排序", icon: ArrowDownAZ },
+] as const;
+
+type LoadedList = { request: ResourceQuery; data: ResourcePage; firstPage: number };
+
+function canAppend(previous: LoadedList | undefined, next: ResourceQuery): previous is LoadedList {
+  return !!previous && previous.request.source === next.source && previous.request.category === next.category
+    && previous.request.sort === next.sort && previous.request.q === next.q && previous.data.page + 1 === next.page;
+}
+
+function useResourceList(apiFetch: Account["apiFetch"], route: LibraryRoute) {
+  const { source, category, sort, page, q } = route;
+  const [revision, setRevision] = useState(0);
+  const request = useMemo(() => ({ source, category, sort, page, q }), [source, category, sort, page, q, revision]);
+  const [loaded, setLoaded] = useState<LoadedList>();
+  const [failure, setFailure] = useState<{ request: ResourceQuery; message: string }>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await listResources(apiFetch, request, signal);
+        if (signal.aborted) return;
+        setLoaded((previous) => {
+          if (canAppend(previous, request)) {
+            return { request, data: mergeResourcePage(previous.data, next), firstPage: previous.firstPage };
+          }
+          // 刷新或直接打开第 N 页时，只取这一页，避免按页码重复请求所有前页。
+          return { request, data: next, firstPage: next.page };
+        });
+      } catch (cause) {
+        if (!signal.aborted) {
+          setFailure({ request, message: cause instanceof Error ? cause.message : "获取资料列表失败，请重试。" });
+        }
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [apiFetch, request]);
+
+  const current = loaded?.request === request;
+  const error = failure?.request === request ? failure.message : "";
+  const visible = current || canAppend(loaded, request) ? loaded : undefined;
+  const scopeTotal = loaded?.request.source === source && loaded.request.category === category
+    ? loaded.data.scopeTotal : undefined;
+  return {
+    results: visible?.data, firstPage: visible?.firstPage ?? page, scopeTotal,
+    loading: !current && !error, error, reload: () => setRevision((n) => n + 1),
+  };
+}
 
 type Props = {
+  route: LibraryRoute;
   account: Account;
   libraries: ResourceLibraries;
   onSave: (item: Resource) => void;
@@ -35,34 +90,48 @@ type Props = {
   onBack: () => void;
 };
 
-export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, onBack }: Props) {
-  const [source, setSource] = useState<LibrarySource>("personal");
+export function LibraryPage({ route, account, libraries, onSave, onDelete, onUseGem, onBack }: Props) {
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const { results, firstPage, scopeTotal, loading, error, reload } = useResourceList(account.apiFetch, route);
+  const { source, category, sort, grid, q = "" } = route;
   const system = source === "system";
-  const [category, setCategory] = useState<Category>("gem");
   const group = categoryGroup(category);
   const [expanded, setExpanded] = useState({ parts: true, plasmidComponents: true });
-  const [sort, setSort] = useState(0);
-  const [grid, setGrid] = useState(false);
-  const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(30);
-  const [selected, setSelected] = useState<Resource>();
+  const [draft, setDraft] = useState<{ route: LibraryRoute; text: string }>();
+  const query = draft?.route === route ? draft.text : q;
+  const [selected, setSelected] = useState<LibraryItem>();
+  const local = selected && "file" in selected ? selected : undefined;
   const [action, setAction] = useState<ResourceAction | "add" | "build" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const items = useMemo(() => libraryItems(libraries, source, category), [libraries, source, category]);
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items.filter(({ name, file }) => (name + " " + file.name).toLowerCase().includes(q))
-      .sort((a, b) => sort === 2 ? a.name.localeCompare(b.name, "zh-CN", { numeric: true })
-        : sort === 1 ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
-  }, [items, query, sort]);
-  const SortIcon = sorts[sort].icon;
+  const { icon: SortIcon, name: sortLabel } = sorts.find((item) => item.value === sort)!;
 
-  function resetResults() {
-    setQuery("");
-    setLimit(30);
+  // 输入中的搜索词仅在当前地址有效，前进、后退和切换分类都会取消待执行的搜索。
+  useEffect(() => {
+    if (query === q) return;
+    const timer = window.setTimeout(() => {
+      void navigate(libraryUrl({ ...route, q: query, page: 1 }), { replace: true });
+    }, query.trim() ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [navigate, route, query, q]);
+
+  useEffect(() => {
+    if (navigationType === "POP") {
+      close();
+      setNotice("");
+    }
+    if (group) setExpanded((old) => old[group.id] ? old : { ...old, [group.id]: true });
+  }, [route, navigationType, group]);
+
+  function changeRoute(changes: Partial<LibraryRoute>, replace = false) {
     setNotice("");
+    setDraft(undefined);
+    // 搜索尚在防抖时切换视图或翻页，也要从新关键词的第一页开始。
+    const page = query !== q ? 1 : changes.page ?? 1;
+    const url = libraryUrl({ ...route, q: query, ...changes, page });
+    if (url !== libraryUrl(route)) void navigate(url, { replace });
   }
 
   function close() {
@@ -71,7 +140,13 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
     setConfirming(false);
   }
 
-  function edit(item: Resource, next: ResourceAction) {
+  function edit(item: LibraryItem, next: ResourceAction) {
+    if (next === "detail") {
+      setSelected(item);
+      setAction(next);
+      return;
+    }
+    if (!("file" in item)) return;
     if (next === "copy") {
       if (!system) return;
       onSave(personalCopy(item));
@@ -79,7 +154,7 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
       close();
       return;
     }
-    if (system && next !== "detail") return;
+    if (system) return;
     if (next === "use") {
       if (item.category === "gem") onUseGem(item);
       return;
@@ -92,14 +167,21 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
   function save(resource: Resource) {
     if (system) return;
     onSave(resource);
-    setNotice(action === "replace" ? "已替换资料" : action === "rename" ? "已重命名" : "已添加资料");
-    setQuery("");
-    setLimit(30);
+    setNotice(action === "replace" ? "已在本页替换资料" : action === "rename" ? "已在本页重命名" : "资料上传成功！");
+    // 上传接口不返回资料 ID，保留本地文件供项目选择，列表以服务端为准。
+    if (action === "add") {
+      setDraft(undefined);
+      if (q || route.page !== 1) void navigate(libraryUrl({ ...route, q: "", page: 1 }), { replace: true });
+      else reload();
+    }
     close();
   }
 
   function navigation(hide: () => void) {
-    function choose(key: Category) { setCategory(key); resetResults(); hide(); }
+    function choose(key: Category) {
+      changeRoute({ category: key, q: "" });
+      hide();
+    }
     return (
       <>
         <button className="ws-nav-link" onClick={onBack}><ArrowLeft />返回首页</button>
@@ -141,6 +223,7 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
   return (
     <div className={`glade ws-library is-${category}`}>
       <Shell account={account} navigation={navigation}
+        footerNote={system ? "系统资料只读。" : "上传的资料保存在服务器上，当前可查看资料摘要。"}
         breadcrumb={<><Library />资料库{group && <><ChevronRight />{group.label}</>}</>}
         actions={<small className="ws-row lib-private">
           {system ? <><ShieldCheck />系统预置 · 只读</> : <><LockKeyhole />仅自己可见</>}
@@ -148,11 +231,10 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
         <section className="lib-page">
           <LibraryTabs source={source} onChange={(next) => {
             close();
-            resetResults();
-            setSource(next);
+            changeRoute({ source: next, q: "" });
           }}>
             <div className="ws-row ws-spread lib-heading">
-              <div className="ws-row"><h1>{categories[category]}</h1><small>{items.length} 份资料</small></div>
+              <div className="ws-row"><h1>{categories[category]}</h1><small>{scopeTotal ?? "—"} 份资料</small></div>
               {!system && (category === "gem" ? (
                 <div className="ws-row lib-gem-actions">
                   <button className="ws-outline" onClick={() => setAction("add")}><Upload />上传模型</button>
@@ -167,30 +249,50 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
             <div className="ws-row ws-spread lib-toolbar">
               <label className="ws-search"><Search />
                 <input type="search" placeholder="名称或文件名" aria-label="搜索资料名称或文件名"
-                  value={query} onChange={(event) => { setQuery(event.target.value); setLimit(30); setNotice(""); }} />
+                  value={query} onChange={(event) => {
+                    setNotice("");
+                    setDraft({ route, text: event.target.value });
+                  }} />
               </label>
               <div className="ws-row">
-                <Menu className="lib-sort" label={"排序方式，" + sorts[sort].name} align="right"
-                  trigger={<><SortIcon /><span>{sorts[sort].name}</span></>}>
-                  {sorts.map(({ icon: Icon, name }, index) => (
-                    <button key={name} onClick={() => setSort(index)}>
-                      <Icon />{name}{index === sort && <Check className="lib-end" />}
+                <Menu className="lib-sort" label={"排序方式，" + sortLabel} align="right"
+                  trigger={<><SortIcon /><span>{sortLabel}</span></>}>
+                  {sorts.map(({ icon: Icon, name, value }) => (
+                    <button key={value} onClick={() => changeRoute({ sort: value })}>
+                      <Icon />{name}{value === sort && <Check className="lib-end" />}
                     </button>
                   ))}
                 </Menu>
                 <div className="lib-switch" role="group" aria-label="查看方式">
-                  <button className="ws-icon" aria-label="列表视图" aria-pressed={!grid} onClick={() => setGrid(false)}><List /></button>
-                  <button className="ws-icon" aria-label="网格视图" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid /></button>
+                  <button className="ws-icon" aria-label="列表视图" aria-pressed={!grid} onClick={() => changeRoute({ grid: false, page: route.page }, true)}><List /></button>
+                  <button className="ws-icon" aria-label="网格视图" aria-pressed={grid} onClick={() => changeRoute({ grid: true, page: route.page }, true)}><LayoutGrid /></button>
                 </div>
               </div>
             </div>
-            <div className="lib-results" key={source + "/" + category + "/" + query + "/" + sort}>
-              {!results.length ? (
+            <div className="lib-results" key={source + "/" + category + "/" + q + "/" + sort} aria-busy={loading}>
+              {firstPage > 1 && !loading && (
+                <button className="ws-outline lib-more" onClick={() => changeRoute({ page: firstPage - 1 })}>上一页</button>
+              )}
+              {!results ? (
                 <div className="ws-empty">
-                  {query ? (
+                  {error ? (
+                    <>
+                      <strong className="ws-error" role="alert">{error}</strong>
+                      <button className="ws-outline" onClick={reload}>重试</button>
+                    </>
+                  ) : <strong role="status">正在加载资料…</strong>}
+                </div>
+              ) : !results.items.length ? (
+                <div className="ws-empty">
+                  {route.page > 1 ? (
+                    <>
+                      <FolderOpen /><strong>当前页暂无资料</strong>
+                      <button className="ws-outline" onClick={() => changeRoute({ page: 1 })}>返回第一页</button>
+                    </>
+                  ) : q.trim() ? (
                     <>
                       <SearchX /><strong>没有匹配的资料</strong>
-                      <button className="ws-outline" onClick={() => setQuery("")}>清空搜索</button>
+                      <button className="ws-outline" onClick={() => changeRoute({ q: "" }, true)}>清空搜索</button>
                     </>
                   ) : system ? (
                     <>
@@ -204,32 +306,41 @@ export function LibraryPage({ account, libraries, onSave, onDelete, onUseGem, on
                     </>
                   )}
                 </div>
-              ) : <ResourceList rows={results.slice(0, limit)} source={source} grid={grid} showOrigin={category === "gem"} onAction={edit} />}
-              {limit < results.length && <button className="ws-outline lib-more" onClick={() => setLimit(limit + 30)}>加载更多</button>}
+              ) : <ResourceList rows={results.items} source={source} grid={grid} showOrigin={category === "gem"} onAction={edit} />}
+              {results && results.page * results.pageSize < results.total && (
+                <>
+                  {error && <p role="alert" className="ws-error">{error}</p>}
+                  <button className="ws-outline lib-more" disabled={loading}
+                    onClick={error ? reload : () => changeRoute({ page: results.page + 1 })}>
+                    {loading ? "加载中…" : error ? "重试" : "加载更多"}
+                  </button>
+                </>
+              )}
             </div>
-            <small className="lib-status" role="status">{notice || (query ? "找到 " + results.length + " 份资料" : "")}</small>
+            <small className="lib-status" role="status">{notice || (query === q && q.trim() && results ? "找到 " + results.total + " 份资料" : "")}</small>
           </LibraryTabs>
         </section>
       </Shell>
       {!system && action === "build" && <GemBuildDialog libraries={libraries} onClose={close} />}
       {action === "detail" && selected &&
         <ResourceDetail resource={selected} source={source} onClose={close} onAction={(next) => edit(selected, next)} />}
-      {!system && action === "rename" && selected && <RenameDialog resource={selected} onClose={close} onSave={save} />}
-      {!system && (action === "add" || action === "replace") &&
-        <ResourceDialog category={category} existing={action === "replace" ? selected : undefined} onSave={save} onClose={close} />}
-      {!system && confirming && selected && (
+      {!system && action === "rename" && local && <RenameDialog resource={local} onClose={close} onSave={save} />}
+      {!system && (action === "add" || (action === "replace" && local)) &&
+        <ResourceDialog apiFetch={account.apiFetch} category={category} existing={action === "replace" ? local : undefined}
+          onSave={save} onClose={close} />}
+      {!system && confirming && local && (
         <ConfirmDialog title="删除这份资料？" confirmLabel="确认删除" onClose={() => {
           setConfirming(false);
           if (!action) setSelected(undefined);
         }} onConfirm={() => {
-          onDelete(selected.id);
-          setNotice("已删除「" + selected.name + "」");
+          onDelete(local.id);
+          setNotice("已从本页移除「" + local.name + "」");
           close();
         }}>
           <div className="ws-row lib-info lib-delete">
-            <Trash2 /><div><strong>{selected.name}</strong><small>{categoryPath(category)} · {selected.file.name}</small></div>
+            <Trash2 /><div><strong>{local.name}</strong><small>{categoryPath(category)} · {local.file.name}</small></div>
           </div>
-          <p className="ws-hint">确认后将从个人资料库移除，无法撤销。项目已保存的副本不受影响。</p>
+          <p className="ws-hint">仅从当前页面移除，不会删除服务器上的资料或项目中的副本。</p>
         </ConfirmDialog>
       )}
     </div>

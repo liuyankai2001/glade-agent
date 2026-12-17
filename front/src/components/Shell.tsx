@@ -1,11 +1,13 @@
 import { Ellipsis, LogOut, PanelLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import type { AuthClient } from "../authClient";
 import type { User } from "../types/workspace";
 import { Dialog } from "./Dialog";
 import { Menu } from "./Menu";
 
 export type Account = {
   user: User;
+  apiFetch: AuthClient["apiFetch"];
   loggingOut: boolean;
   logoutFailed: boolean;
   onLogout: () => void;
@@ -16,10 +18,11 @@ type ShellProps = {
   navigation: (close: () => void) => ReactNode;
   breadcrumb: ReactNode;
   actions?: ReactNode;
+  footerNote?: string;
   children: ReactNode;
 };
 
-export function Shell({ account, navigation, breadcrumb, actions, children }: ShellProps) {
+export function Shell({ account, navigation, breadcrumb, actions, footerNote, children }: ShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const { user, onLogout, loggingOut, logoutFailed } = account;
@@ -77,7 +80,7 @@ export function Shell({ account, navigation, breadcrumb, actions, children }: Sh
         </header>
         {logoutFailed && <p className="ws-error" role="alert">退出登录失败，请重试。</p>}
         {children}
-        <p className="ws-memory">数据仅保留在当前页面，刷新或退出后清空。</p>
+        <p className="ws-memory">{footerNote ?? "当前项目和对话仅保留在本页，刷新或退出后清空。"}</p>
       </main>
     </div>
   );

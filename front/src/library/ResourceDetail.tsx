@@ -1,7 +1,7 @@
 import { Copy, FileText, FolderPlus, Replace, TextSelect, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "../components/Dialog";
-import { acceptsText, categoryPath, formatSize, resourceOrigin, type LibrarySource, type Resource } from "../types/workspace";
+import { acceptsText, categoryPath, formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
 
 export type ResourceAction = "detail" | "rename" | "replace" | "delete" | "copy" | "use";
 
@@ -61,39 +61,48 @@ function TextPreview({ file }: { file: File }) {
 }
 
 export function ResourceDetail({ resource, source, onClose, onAction }: {
-  resource: Resource;
+  resource: LibraryItem;
   source: LibrarySource;
   onClose: () => void;
   onAction: (action: ResourceAction) => void;
 }) {
   const showText = acceptsText(resource.category);
   const model = resource.category === "gem";
+  const local = "file" in resource;
+  const filename = local ? (resource.pasted ? "粘贴录入" : resource.file.name) : resource.filename;
+  const size = local ? resource.file.size : resource.sizeBytes;
+  const unavailable = local ? {} : { disabled: true, title: "服务器资料暂不支持此操作" };
   return (
     <Dialog variant="drawer" title={model ? "模型详情" : showText ? "序列详情" : "资料详情"} onClose={onClose}>
       <div className="ws-row lib-info">
         <span className="ws-symbol"><FileText /></span>
-        <div><strong>{resource.name}</strong><small>{resource.pasted ? "粘贴录入" : resource.file.name} · {formatSize(resource.file.size)}</small></div>
+        <div><strong>{resource.name}</strong><small>{filename} · {formatSize(size)}</small></div>
       </div>
-      {showText && <TextPreview file={resource.file} />}
+      {showText && (local ? <TextPreview file={resource.file} /> : (
+        <section className="lib-preview">
+          <h3>序列内容</h3>
+          <p className="ws-hint">暂时无法预览服务器上的文件正文。</p>
+        </section>
+      ))}
       <dl className="lib-fields">
         {(source === "system" || model) && <>
           <dt>资料来源</dt><dd>{resourceOrigin(resource, source)}{source === "system" && " · 只读"}</dd>
         </>}
         <dt>所属分类</dt><dd>{categoryPath(resource.category)}</dd>
         <dt>更新时间</dt><dd>{new Date(resource.updatedAt).toLocaleString("zh-CN", { hour12: false })}</dd>
-        <dt>备注</dt><dd>{resource.note || "未填写"}</dd>
+        <dt>备注</dt><dd>{local ? resource.note || "未填写" : "暂不可查看"}</dd>
       </dl>
       {model && source === "personal" && (
-        <button className="ws-outline lib-use-gem" onClick={() => onAction("use")}><FolderPlus />用于新项目</button>
+        <button {...unavailable} className="ws-outline lib-use-gem" onClick={() => onAction("use")}><FolderPlus />用于新项目</button>
       )}
       <footer className="ws-actions">
         {source === "system" ? (
-          <button className="ws-primary" onClick={() => onAction("copy")}><Copy />复制到我的资料库</button>
+          <button {...unavailable} className="ws-primary" onClick={() => onAction("copy")}><Copy />复制到我的资料库</button>
         ) : (
           <>
-            <button className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
-            <button className="ws-outline" onClick={() => onAction("rename")}>重命名</button>
-            <button className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
+            <button {...unavailable} className="ws-danger" onClick={() => onAction("delete")}><Trash2 />删除</button>
+            <button {...unavailable} className="ws-outline" onClick={() => onAction("rename")}>重命名</button>
+            <button {...unavailable} className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
           </>
         )}
       </footer>
