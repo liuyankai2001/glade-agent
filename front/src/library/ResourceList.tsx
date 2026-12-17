@@ -1,6 +1,6 @@
-import { Copy, Ellipsis, FileJson, FileText, Pencil, Replace, Trash2 } from "lucide-react";
+import { Copy, Ellipsis, FileJson, FileText, Pencil, Trash2 } from "lucide-react";
 import { Menu } from "../components/Menu";
-import { acceptsText, formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
+import { formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
 import type { ResourceAction } from "./ResourceDetail";
 
 const dateLabel = new Intl.DateTimeFormat("zh-CN", {
@@ -52,9 +52,6 @@ export function ResourceList({ rows, grid, source, showOrigin, onAction }: {
               ) : (
                 <>
                   <button onClick={() => onAction(item, local ? "rename" : "edit")}><Pencil />{local ? "重命名" : "编辑"}</button>
-                  <button {...unavailable} onClick={() => onAction(item, "replace")}>
-                    <Replace />{acceptsText(item.category) ? "替换序列" : "替换文件"}
-                  </button>
                   <hr />
                   <button {...unavailable} className="ws-danger" onClick={() => onAction(item, "delete")}><Trash2 />删除</button>
                 </>

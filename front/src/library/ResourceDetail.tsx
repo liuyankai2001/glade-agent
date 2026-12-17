@@ -1,10 +1,10 @@
-import { Copy, FileText, FolderPlus, Replace, TextSelect, Trash2 } from "lucide-react";
+import { Copy, FileText, FolderPlus, TextSelect, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "../components/Dialog";
 import { acceptsText, categoryPath, formatSize, resourceOrigin, type LibraryItem, type LibrarySource } from "../types/workspace";
 import type { ResourceContent } from "./useResourceContent";
 
-export type ResourceAction = "detail" | "edit" | "rename" | "replace" | "delete" | "copy" | "use";
+export type ResourceAction = "detail" | "edit" | "rename" | "delete" | "copy" | "use";
 
 type PreviewProps = {
   content: ResourceContent;
@@ -106,7 +106,6 @@ export function ResourceDetail({ resource, content, source, onClose, onAction, o
             <button className="ws-outline" onClick={() => onAction(local ? "rename" : "edit")}>
               {local ? "重命名" : "编辑"}
             </button>
-            <button {...unavailable} className="ws-primary" onClick={() => onAction("replace")}><Replace />{showText ? "替换序列" : "替换文件"}</button>
           </>
         )}
       </footer>

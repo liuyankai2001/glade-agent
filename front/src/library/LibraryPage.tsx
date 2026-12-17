@@ -171,7 +171,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   function save(resource: Resource) {
     if (system) return;
     onSave(resource);
-    setNotice(action === "replace" ? "已在本页替换资料" : action === "rename" ? "已在本页重命名" : "资料上传成功！");
+    setNotice(action === "rename" ? "已在本页重命名" : "资料上传成功！");
     // 上传接口不返回资料 ID，保留本地文件供项目选择，列表以服务端为准。
     if (action === "add") {
       setDraft(undefined);
@@ -335,9 +335,8 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
           onSaved={() => { close(); setNotice("资料修改成功！"); reload(); }} />
       )}
       {!system && action === "rename" && local && <RenameDialog resource={local} onClose={close} onSave={save} />}
-      {!system && (action === "add" || (action === "replace" && local)) &&
-        <ResourceDialog apiFetch={account.apiFetch} category={category} existing={action === "replace" ? local : undefined}
-          onSave={save} onClose={close} />}
+      {!system && action === "add" &&
+        <ResourceDialog apiFetch={account.apiFetch} category={category} onSave={save} onClose={close} />}
       {!system && confirming && local && (
         <ConfirmDialog title="删除这份资料？" confirmLabel="确认删除" onClose={() => {
           setConfirming(false);

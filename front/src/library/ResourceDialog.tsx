@@ -8,16 +8,15 @@ import { uploadResource } from "./uploadResource";
 type Props = {
   apiFetch: AuthClient["apiFetch"];
   category: Category;
-  existing?: Resource;
   onSave: (resource: Resource) => void;
   onClose: () => void;
 };
 
-export function ResourceDialog({ apiFetch, category, existing, onSave, onClose }: Props) {
+export function ResourceDialog({ apiFetch, category, onSave, onClose }: Props) {
   const canPaste = acceptsText(category);
   const [paste, setPaste] = useState(canPaste);
-  const [name, setName] = useState(existing?.name ?? "");
-  const [note, setNote] = useState(existing?.note ?? "");
+  const [name, setName] = useState("");
+  const [note, setNote] = useState("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
@@ -25,8 +24,7 @@ export function ResourceDialog({ apiFetch, category, existing, onSave, onClose }
   const request = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const sequenceName = category === "protein" ? categories[category] : categories[category].replace(/库$/, "") + "序列";
-  const title = existing ? (canPaste ? "替换序列" : "替换文件")
-    : canPaste ? "添加" + sequenceName : "上传资料";
+  const title = canPaste ? "添加" + sequenceName : "上传资料";
   const ready = name.trim() && (paste ? text.trim() : file);
 
   useEffect(() => () => request.current?.abort(), []);
@@ -39,7 +37,7 @@ export function ResourceDialog({ apiFetch, category, existing, onSave, onClose }
       return;
     }
     const next = files[0];
-    if (!existing && (!name.trim() || name === file?.name)) setName(next.name);
+    if (!name.trim() || name === file?.name) setName(next.name);
     setFile(next);
     setError("");
   }
@@ -49,46 +47,40 @@ export function ResourceDialog({ apiFetch, category, existing, onSave, onClose }
     const content = paste ? new File([text], name.trim() + ".txt", { type: "text/plain" }) : file;
     if (!content) return;
     const draft = { name: name.trim(), category, file: content, note: note.trim() };
-    if (!existing) {
-      const controller = new AbortController();
-      request.current = controller;
-      setUploading(true);
-      setError("");
-      try {
-        await uploadResource(apiFetch, draft, controller.signal);
-        if (controller.signal.aborted) return;
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "资料上传失败，请稍后重试。");
-        }
-        return;
-      } finally {
-        request.current = null;
-        if (!controller.signal.aborted) setUploading(false);
+    const controller = new AbortController();
+    request.current = controller;
+    setUploading(true);
+    setError("");
+    try {
+      await uploadResource(apiFetch, draft, controller.signal);
+      if (controller.signal.aborted) return;
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(cause instanceof Error ? cause.message : "资料上传失败，请稍后重试。");
       }
+      return;
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setUploading(false);
     }
-    onSave({ ...draft, id: existing?.id ?? localId(), updatedAt: Date.now(), pasted: paste });
+    onSave({ ...draft, id: localId(), updatedAt: Date.now(), pasted: paste });
   }
 
   return (
     <Dialog title={title} onClose={onClose}>
       <form className="lib-form" aria-busy={uploading} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        {existing ? (
-          <p className="ws-hint">替换仅在当前页面生效，服务器上的原文件不会改变。</p>
-        ) : !canPaste && <p className="ws-hint">{categoryPath(category)}</p>}
+        {!canPaste && <p className="ws-hint">{categoryPath(category)}</p>}
         {canPaste && (
           <div className="lib-methods" role="group" aria-label="添加方式">
             <button type="button" disabled={uploading} aria-pressed={paste} onClick={() => { setPaste(true); setError(""); }}><ClipboardPaste />粘贴序列</button>
             <button type="button" disabled={uploading} aria-pressed={!paste} onClick={() => { setPaste(false); setError(""); }}><Upload />上传文件</button>
           </div>
         )}
-        {!existing && (
-          <label className="ws-field">{canPaste ? "名称" : "资料名称"}
-            <input className="ws-input" data-autofocus value={name} required disabled={uploading}
-              placeholder={paste ? "给这条序列起个名字" : "使用文件名或自定义名称"}
-              onChange={(event) => setName(event.target.value)} />
-          </label>
-        )}
+        <label className="ws-field">{canPaste ? "名称" : "资料名称"}
+          <input className="ws-input" data-autofocus value={name} required disabled={uploading}
+            placeholder={paste ? "给这条序列起个名字" : "使用文件名或自定义名称"}
+            onChange={(event) => setName(event.target.value)} />
+        </label>
         {paste ? (
           <label className="ws-field">序列
             <textarea className="ws-input lib-text" rows={6} aria-label="序列" placeholder="在这里粘贴序列，支持多行"
@@ -118,7 +110,7 @@ export function ResourceDialog({ apiFetch, category, existing, onSave, onClose }
         <footer className="ws-actions">
           <button className="ws-outline" type="button" onClick={onClose}>{uploading ? "停止等待" : "取消"}</button>
           <button className="ws-primary" type="submit" disabled={!ready || uploading}>
-            {uploading ? "上传中…" : existing ? "确认替换" : paste ? "保存" : "上传"}
+            {uploading ? "上传中…" : paste ? "保存" : "上传"}
           </button>
         </footer>
       </form>
