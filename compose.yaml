@@ -1,0 +1,40 @@
+name: glade-agent
+
+services:
+  # 第一个 Bactabolize 实例
+  bact-01: &bact
+    image: glade-bactabolize:1.0.6-service1
+    build: ./services/bactabolize
+    pull_policy: never
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+
+    ports:
+      - "8767:8000"
+
+    environment:
+      BACTABOLIZE_MAX_QUEUE: "${BACTABOLIZE_MAX_QUEUE:-1}"
+      BACTABOLIZE_JOB_TIMEOUT_SECONDS: "${BACTABOLIZE_JOB_TIMEOUT_SECONDS:-1800}"
+      BACTABOLIZE_UPLOAD_LIMIT_BYTES: "${BACTABOLIZE_UPLOAD_LIMIT_BYTES:-67108864}"
+      BACTABOLIZE_SHUTDOWN_GRACE_SECONDS: "${BACTABOLIZE_SHUTDOWN_GRACE_SECONDS:-30}"
+
+    volumes:
+      - bact-01-jobs:/var/lib/bactabolize/jobs
+
+    cpus: 2.0
+    mem_limit: 2g
+    stop_grace_period: 40s
+
+  # 第二个 Bactabolize 实例
+  bact-02:
+    <<: *bact
+    ports:
+      - "8768:8000"
+    volumes:
+      - bact-02-jobs:/var/lib/bactabolize/jobs
+
+# 持久化数据卷
+volumes:
+  bact-01-jobs:
+  bact-02-jobs:

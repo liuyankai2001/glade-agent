@@ -41,6 +41,22 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
+    # Bactabolize 配置
+    bactabolize_servers: dict[str, str] = Field(description="Bactabolize 服务实例及地址")
+    bactabolize_request_timeout_seconds: int = Field(30, gt=0, description="单次 HTTP 请求超时时间（秒）")
+    bactabolize_poll_interval_seconds: int = Field(5, gt=0, description="任务状态轮询间隔（秒）")
+
+    # HTTP 客户端连接池配置
+    http_max_connections: int = Field(
+        8, gt=0, description="连接池最大连接数"
+    )
+    http_max_keepalive_connections: int = Field(
+        4, ge=0, description="最大空闲连接数"
+    )
+    http_keepalive_expiry_seconds: float = Field(
+        5.0, gt=0, description="空闲连接保留时间（秒）"
+    )
+
 
 @lru_cache
 def get_settings():

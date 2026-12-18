@@ -1,0 +1,3 @@
+
+class HttpxError(Exception):
+    pass

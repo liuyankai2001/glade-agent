@@ -21,3 +21,4 @@ logs/*
 
 data/*
 caches/*
+docker_images/*
