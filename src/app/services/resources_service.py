@@ -17,7 +17,7 @@ from src.app.schemas import ResourceListData, ResourceListItem
 from src.app.models.files import File
 from src.common.utils.common_utils import calculate_file_sha256
 from src.app.models.enums import ResourceCategory
-from src.gateways.gateway import GateWay
+from src.gateways.minio_gateway import MinioGateway
 from src.app.models.resources import Resource
 from src.app.models.enums import ResourceCategory, ResourceSource
 from io import BytesIO
@@ -35,9 +35,9 @@ TEXT_CATEGORIES = {
 
 class ResourcesService:
 
-    def __init__(self, session: AsyncSession, gateway: GateWay):
+    def __init__(self, session: AsyncSession, minio_gateway: MinioGateway):
         self._session = session
-        self._gateway = gateway
+        self._minio_gateway = minio_gateway
 
     async def upload_resource(
             self,
@@ -85,7 +85,7 @@ class ResourcesService:
             # 5.按需上传至 MinIO
             content_type = guess_type(file.filename)[0] or "application/octet-stream"
             if not existing_object_key:
-                await self._gateway.minio_gateway.upload_file(
+                await self._minio_gateway.upload_file(
                     object_name=object_key,
                     file=file.file,
                     size=file.size,
@@ -291,7 +291,7 @@ class ResourcesService:
         content = bytearray()
 
         async with aclosing(
-                self._gateway.minio_gateway.download_stream(
+                self._minio_gateway.download_stream(
                     object_name=row["object_key"],
                     chunk_size=4096
                 )
@@ -401,7 +401,7 @@ class ResourcesService:
                 if not object_key:
                     object_key = f"objects/{file_sha256[:2]}/{file_sha256}"
 
-                    await self._gateway.minio_gateway.upload_file(
+                    await self._minio_gateway.upload_file(
                         object_name=object_key,
                         file=stream,
                         size=len(data),
@@ -463,7 +463,7 @@ class ResourcesService:
         if file_id != row['file_id']:
             raise ResourceChangedError("资料内容已发生变化")
 
-        stream = self._gateway.minio_gateway.download_stream(row['object_key'])
+        stream = self._minio_gateway.download_stream(row['object_key'])
 
         first_chunk = await anext(stream, None)
         if not first_chunk:

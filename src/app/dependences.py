@@ -3,15 +3,19 @@ from typing import Annotated
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import status
-
+import httpx
+from fastapi import Request
 from src.app.models.users import User
 from src.infra.postgresql_db.db import get_async_session
 from src.app.services.auth_service import AuthService
 from src.app.services.resources_service import ResourcesService
-from src.gateways.gateway import GateWay
+from src.gateways.bactabolize_gateway import BactabolizeGateway
+from src.gateways.minio_gateway import MinioGateway
 
 
 SessionDep = Annotated[AsyncSession,Depends(get_async_session)]
+MinioGatewayDep = Annotated[MinioGateway, Depends(MinioGateway)]
+
 
 def get_auth_service(session:SessionDep)->AuthService:
     return AuthService(session)
@@ -50,14 +54,36 @@ async def get_current_user(
 UserDep = Annotated[User, Depends(get_current_user)]
 
 
-def get_resources_service(session: SessionDep) -> ResourcesService:
+def get_resources_service(
+    session: SessionDep,
+    minio_gateway: MinioGatewayDep,
+) -> ResourcesService:
     return ResourcesService(
         session=session,
-        gateway=GateWay()
+        minio_gateway=minio_gateway,
     )
 
 
 ResourceServiceDep = Annotated[
     ResourcesService,
     Depends(get_resources_service)
+]
+
+async def get_http_client(request: Request) -> httpx.AsyncClient:
+    """获取应用启动时创建的 HTTP 客户端"""
+    return request.app.state.http_client
+
+
+HttpClientDep = Annotated[
+    httpx.AsyncClient,
+    Depends(get_http_client)
+]
+
+def get_bactabolize_gateway(client: HttpClientDep) -> BactabolizeGateway:
+    return BactabolizeGateway(client=client)
+
+
+BactabolizeGatewayDep = Annotated[
+    BactabolizeGateway,
+    Depends(get_bactabolize_gateway)
 ]
