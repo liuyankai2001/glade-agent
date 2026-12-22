@@ -13,6 +13,7 @@ wheels/
 AGENTS.md
 tests/*
 !tests/.gitkeep
+!tests/test_gem_build_executor.py
 docs/*
 
 inputs/*
@@ -20,5 +21,8 @@ outputs/*
 logs/*
 
 data/*
+!data/gem_models/
+data/gem_models/*
+!data/gem_models/spontaneous_gene_mapping.json
 caches/*
 docker_images/*

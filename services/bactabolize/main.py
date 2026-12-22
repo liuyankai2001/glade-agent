@@ -15,10 +15,15 @@ from typing import Literal, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from python_multipart.exceptions import MultipartParseError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
+
+if __package__:
+    from .preparation import GENE_TOKEN, MappingConflict, apply_spontaneous_gene_mapping
+else:  # 镜像使用 uvicorn main:app 启动
+    from preparation import GENE_TOKEN, MappingConflict, apply_spontaneous_gene_mapping
 
 logger = logging.getLogger(__name__)
 COMMAND = ("bactabolize", "draft_model")
@@ -35,7 +40,7 @@ build_lock = threading.Lock()
 
 
 class Parameters(BaseModel):
-    """只开放官方计算选项，路径由服务端生成。"""
+    """计算参数与服务端预处理选项，路径由服务端生成。"""
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
@@ -49,6 +54,17 @@ class Parameters(BaseModel):
     atmosphere_type: Optional[Literal["aerobic", "anaerobic"]] = None
     biomass_reaction_id: Optional[str] = Field(None, min_length=1, pattern=r"^[^\s\x00]+$")
     no_reannotation: bool = False
+    # 该字段只用于预处理，不得通过 arguments() 传入官方命令行。
+    spontaneous_gene_mapping: dict[str, str] = Field(default_factory=dict, exclude=True)
+
+    @field_validator("spontaneous_gene_mapping")
+    @classmethod
+    def validate_gene_mapping(cls, mapping: dict[str, str]) -> dict[str, str]:
+        for pair in mapping.items():
+            for token in pair:
+                if not GENE_TOKEN.fullmatch(token) or token.lower() in {"and", "or"}:
+                    raise ValueError("映射的键和值必须是单个基因标识")
+        return mapping
 
     def arguments(self) -> list[str]:
         values = self.model_dump(exclude_none=True, exclude={"no_reannotation"})
@@ -183,6 +199,22 @@ async def build(request: Request):
         return error(422, "INVALID_PARAMETERS", "parameters 格式或字段错误")
     finally:
         await form.close()
+
+    if parameters.spontaneous_gene_mapping:
+        model_path = workdir / INPUTS["reference_model_file"][0]
+        preparation = asyncio.create_task(asyncio.to_thread(
+            apply_spontaneous_gene_mapping, model_path, parameters.spontaneous_gene_mapping
+        ))
+        try:
+            await asyncio.shield(preparation)
+        except asyncio.CancelledError:
+            # 等待后台写入完毕，再交由 BuildSlot 清理工作目录。
+            await asyncio.gather(preparation, return_exceptions=True)
+            raise
+        except MappingConflict as exc:
+            return error(422, "MAPPING_CONFLICT", str(exc))
+        except (ValueError, KeyError, TypeError):
+            return error(422, "INVALID_INPUT", "参考模型 JSON 或基因规则格式错误")
 
     args.extend(["--output_fp", "draft"])
     args.extend(parameters.arguments())

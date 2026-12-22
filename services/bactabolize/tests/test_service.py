@@ -5,6 +5,7 @@ import gzip
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -113,6 +114,95 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         _, args = json.loads(self.marker.read_text())
         self.assertIn("--no_reannotation", args)
         self.assertIn("--min_coverage=45.0", args)
+
+    async def build_with_mapping(self, model, mapping, **options):
+        files = {**FILES, "reference_model_file": ("model.json", model)}
+        parameters = {**options, "spontaneous_gene_mapping": mapping}
+        return await self.build(files, parameters=json.dumps(parameters))
+
+    async def test_mapping_updates_only_matching_ids_and_rule_tokens(self):
+        model = {
+            "genes": [
+                {"id": "s0001", "notes": {"original_bigg_ids": ["s0001"]}},
+                {"id": "s0001.2"}, {"id": "x-s0001"}, {"id": "s00010"},
+                {"id": "a+b"},
+            ],
+            "reactions": [
+                {"id": "s0001", "gene_reaction_rule": "(s0001 or a+b) and s0001"},
+                {"gene_reaction_rule": "s0001.2 or x-s0001 or s00010"},
+                {"gene_reaction_rule": ""},
+            ],
+            "notes": "s0001",
+        }
+        response = await self.build_with_mapping(
+            json.dumps(model).encode(),
+            {"s0001": "KPN_SPONT", "unused": "KPN_SPONT", "a+b": "other"},
+            min_coverage=45,
+        )
+        self.assertEqual(response.status_code, 200)
+        model["genes"][0]["id"] = "KPN_SPONT"
+        model["genes"][4]["id"] = "other"
+        model["reactions"][0]["gene_reaction_rule"] = "(KPN_SPONT or other) and KPN_SPONT"
+        self.assertEqual(json.loads(gzip.decompress(response.content)), model)
+        _, args = json.loads(self.marker.read_text())
+        self.assertEqual([arg for arg in args if "=" in arg], ["--min_coverage=45.0"])
+        self.assertEqual(len(args), 9)
+
+    async def test_empty_or_unmatched_mapping_preserves_bytes(self):
+        original = b'{ "genes": [{"id":"KPN_SPONT"}], "reactions":[] }\r\n'
+        for mapping in ({}, {"s0001": "KPN_SPONT"}, {"KPN_SPONT": "KPN_SPONT"}):
+            with self.subTest(mapping=mapping):
+                response = await self.build_with_mapping(original, mapping)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(gzip.decompress(response.content), original)
+
+    async def test_mapping_conflicts_reject_request_and_release_slot(self):
+        for ids in (["a", "dest"], ["a", "b"]):
+            with self.subTest(ids=ids):
+                model = {"genes": [{"id": key} for key in ids], "reactions": []}
+                response = await self.build_with_mapping(
+                    json.dumps(model).encode(), {"a": "dest", "b": "dest"}
+                )
+                self.assert_error(response, 422, "MAPPING_CONFLICT")
+                self.assertFalse(self.marker.exists())
+                await self.assert_health("idle")
+
+    async def test_invalid_mapping_and_invalid_model_do_not_start_process(self):
+        for mapping in ([], {"": "dest"}, {"a": "two ids"}, {"a": 1}, {"and": "id"}):
+            with self.subTest(mapping=mapping):
+                response = await self.build_with_mapping(b"{}", mapping)
+                self.assert_error(response, 422, "INVALID_PARAMETERS")
+        response = await self.build_with_mapping(b"invalid JSON", {"a": "dest"})
+        self.assert_error(response, 422, "INVALID_INPUT")
+        self.assertFalse(self.marker.exists())
+        await self.assert_health("idle")
+
+    async def test_cancel_during_preparation_waits_for_worker_and_cleans_directory(self):
+        started = asyncio.Event()
+        finish = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def prepare(path, mapping):
+            loop.call_soon_threadsafe(started.set)
+            finish.wait(timeout=5)
+            raise OSError("取消时后台处理失败")
+
+        with patch.object(main, "apply_spontaneous_gene_mapping", side_effect=prepare) as mock:
+            task = asyncio.create_task(self.build_with_mapping(b"{}", {"a": "b"}))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                model_path = mock.call_args.args[0]
+                task.cancel()
+                await self.assert_health("busy")
+                self.assertTrue(model_path.exists())
+            finally:
+                finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertFalse(model_path.parent.exists())
+        self.assertFalse(self.marker.exists())
+        await self.assert_health("idle")
 
     async def test_runtime_cache_and_temporary_files_are_request_scoped(self):
         self.command[-1] = "isolation"

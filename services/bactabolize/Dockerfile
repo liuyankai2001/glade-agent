@@ -46,7 +46,7 @@ ENV PATH="/opt/runtime/bin:$PATH" \
 COPY --from=wheels /wheels/ /opt/runtime/site-packages/
 COPY --from=native /out/ /opt/runtime/
 WORKDIR /opt/service
-COPY main.py ./
+COPY main.py preparation.py ./
 USER 65534:65534
 RUN --mount=type=tmpfs,target=/tmp \
     blastp -version && blastn -version && makeblastdb -version && prodigal -v \

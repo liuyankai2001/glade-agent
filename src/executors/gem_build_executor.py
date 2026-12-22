@@ -1,5 +1,6 @@
 
 import asyncio
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -8,6 +9,10 @@ from src.executors.schemas import GemBuildInput, ExecutionResult, ExecutionArtif
 
 from src.gateways.minio_gateway import MinioGateway
 from src.gateways.bactabolize_gateway import BactabolizeGateway
+
+MAPPING_PATH = (
+    Path(__file__).resolve().parents[2] / "data" / "gem_models" / "spontaneous_gene_mapping.json"
+)
 
 
 class GemBuildExecutor:
@@ -20,6 +25,10 @@ class GemBuildExecutor:
     ):
         self._minio_gateway = minio_gateway
         self._bactabolize_gateway = bactabolize_gateway
+
+    @staticmethod
+    def _load_spontaneous_gene_mapping() -> dict[str, str]:
+        return json.loads(MAPPING_PATH.read_text(encoding="utf-8"))
 
     async def execute(
         self,
@@ -74,14 +83,16 @@ class GemBuildExecutor:
                 if isinstance(result, BaseException):
                     raise result
 
-            # 7. 调用 Bactabolize 服务构建模型
+            # 7. 每次构建读取独立的系统映射，保留调用方的其他计算参数。
+            mapping = await asyncio.to_thread(self._load_spontaneous_gene_mapping)
+            parameters = {**(payload.parameters or {}), "spontaneous_gene_mapping": mapping}
             build_result = await self._bactabolize_gateway.build(
                 server_id=server_id,
                 reference_model_file=model_path,
                 reference_genome_file=reference_path,
                 target_genome_file=target_path,
                 output_dir=output_dir,
-                parameters=payload.parameters,
+                parameters=parameters,
             )
 
             # 8. 解压模型文件
