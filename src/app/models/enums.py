@@ -27,3 +27,25 @@ class ResourceCategory(StrEnum):
     REPLICATION = "replication"    # 复制模块库
     RESISTANCE = "resistance"      # 抗性模块库
     GAP = "gap"                    # 间隔区段
+
+
+class TaskStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class TaskSource(StrEnum):
+    MANUAL = "manual"
+    AGENT = "agent"
+
+
+class TaskType(StrEnum):
+    GEM_BUILD = "gem_build"
+
+
+TASK_TYPE_NAMES = {
+    TaskType.GEM_BUILD: "GEM 模型构建",
+}
