@@ -57,6 +57,12 @@ class Settings(BaseSettings):
         5.0, gt=0, description="空闲连接保留时间（秒）"
     )
 
+    bactabolize_job_timeout_seconds: int = Field(
+        1800,
+        gt=0,
+        description="Bactabolize 计算任务超时时间（秒）"
+    )
+
 
 @lru_cache
 def get_settings():

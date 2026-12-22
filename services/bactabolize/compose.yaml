@@ -1,0 +1,26 @@
+name: glade-bactabolize-dev
+
+# 两个实例共用已导入的精简镜像，沿用镜像内的 /health 健康检查。
+x-bactabolize: &bactabolize
+  image: glade-bactabolize:1.0.6-slim
+  pull_policy: never
+  platform: linux/amd64
+  init: true
+  restart: unless-stopped
+  cpus: ${BACTABOLIZE_CONTAINER_CPUS:-2.0}
+  mem_limit: ${BACTABOLIZE_CONTAINER_MEMORY_LIMIT:-2g}
+  environment:
+    BACTABOLIZE_JOB_TIMEOUT_SECONDS: "${BACTABOLIZE_JOB_TIMEOUT_SECONDS:-1800}"
+    BACTABOLIZE_UPLOAD_LIMIT_BYTES: "${BACTABOLIZE_UPLOAD_LIMIT_BYTES:-67108864}"
+
+# 默认仅本机访问。供宿主机调用时，将 BACTABOLIZE_BIND_IP 设为虚拟机的内网 IP。
+services:
+  bact-01:
+    <<: *bactabolize
+    ports:
+      - "${BACTABOLIZE_BIND_IP:-127.0.0.1}:8767:8000"
+
+  bact-02:
+    <<: *bactabolize
+    ports:
+      - "${BACTABOLIZE_BIND_IP:-127.0.0.1}:8768:8000"
