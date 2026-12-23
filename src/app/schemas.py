@@ -1,5 +1,5 @@
 from fastapi import UploadFile
-from pydantic import BaseModel, Field,EmailStr
+from pydantic import BaseModel, Field, EmailStr, ConfigDict
 from datetime import datetime
 from typing import Literal
 
@@ -123,3 +123,19 @@ class CopyResourceRequest(BaseModel):
     """复制系统资料请求"""
 
     file_id: int = Field(gt=0)
+
+
+class GemBuildTaskPayload(BaseModel):
+    """GEM 模型构建任务的创建参数"""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        str_strip_whitespace=True,
+    )
+
+    model_name: str = Field(min_length=1, max_length=40)
+    reference_model_file_id: int = Field(gt=0)
+    reference_genome_file_id: int = Field(gt=0)
+    target_genome_file_id: int = Field(gt=0)
+    parameters: dict | None = None
