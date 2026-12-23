@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field, EmailStr, ConfigDict
 from datetime import datetime
 from typing import Literal
 
-from src.app.models.enums import ResourceCategory, ResourceSource
+from src.app.models.enums import ResourceCategory, ResourceSource, TaskSource, TaskType, TaskStatus
 from src.app.models.enums import ResourceCategory
 
 
@@ -139,3 +139,50 @@ class GemBuildTaskPayload(BaseModel):
     reference_genome_file_id: int = Field(gt=0)
     target_genome_file_id: int = Field(gt=0)
     parameters: dict | None = None
+
+
+class TaskSummary(BaseModel):
+    """任务基本信息"""
+
+    id: int
+    project_id: int | None
+    source: TaskSource
+    task_type: TaskType
+    title: str
+    status: TaskStatus
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class TaskArtifact(BaseModel):
+    """任务产物信息"""
+
+    file_id: int
+    role: str
+    filename: str
+
+
+class TaskDetail(TaskSummary):
+    """任务详细信息"""
+
+    server_id: str | None
+    error_code: str | None
+    error_message: str | None
+    payload: dict
+    result_data: dict | None
+    artifacts: list[TaskArtifact]
+
+class TaskListData(BaseModel):
+    """任务列表数据"""
+
+    items: list[TaskSummary]
+    total: int
+    page: int
+    page_size: int
+
+class QueuedTask(BaseModel):
+    """等待调度的任务"""
+
+    task_id: int
+    task_type: TaskType
