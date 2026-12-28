@@ -1,8 +1,11 @@
 import { Activity, ArrowUpRight, Box, Check, ClipboardList, FlaskConical, Info, Library, Pencil, Replace } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
+import type { AuthClient } from "../authClient";
 import { Dialog } from "../components/Dialog";
 import { LibraryChoices, LocalFile } from "../components/Files";
 import { GemBuildDialog } from "../library/GemBuildDialog";
+import { TaskDrawer } from "../tasks/TaskPage";
 import {
   categories, projectSlots, snapshot,
   type Attachment, type Project, type ProjectFiles, type ProjectSlot, type ResourceLibraries,
@@ -68,7 +71,21 @@ function FileFields({ files, libraries, onChange, onBuild }: FileFieldsProps) {
   );
 }
 
-export function NewProjectDialog({ defaultName, libraries, initialGem, onCreate, onClose }: {
+function SubmittedTask({ id, apiFetch }: { id: string; apiFetch: AuthClient["apiFetch"] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p className="ws-hint" role="status">
+        <span>构建任务 {id} 已提交，正在排队。</span>
+        <button type="button" className="task-link" onClick={() => setOpen(true)}>查看任务</button>
+      </p>
+      {open && <TaskDrawer id={id} apiFetch={apiFetch} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export function NewProjectDialog({ apiFetch, defaultName, libraries, initialGem, onCreate, onClose }: {
+  apiFetch: AuthClient["apiFetch"];
   defaultName: string;
   libraries: ResourceLibraries;
   initialGem?: Attachment;
@@ -79,10 +96,12 @@ export function NewProjectDialog({ defaultName, libraries, initialGem, onCreate,
   const [editing, setEditing] = useState(false);
   const [files, setFiles] = useState<Partial<ProjectFiles>>({ gem: initialGem });
   const [building, setBuilding] = useState(false);
+  const [taskId, setTaskId] = useState("");
   const { gem, medium } = files;
 
   if (building) {
-    return <GemBuildDialog libraries={libraries} projectName={name.trim() || defaultName} onClose={() => setBuilding(false)} />;
+    return <GemBuildDialog apiFetch={apiFetch} projectName={name.trim() || defaultName}
+      onSubmitted={setTaskId} onClose={() => setBuilding(false)} />;
   }
 
   return (
@@ -106,7 +125,8 @@ export function NewProjectDialog({ defaultName, libraries, initialGem, onCreate,
       </div>
       <FileFields files={files} libraries={libraries} onBuild={() => setBuilding(true)}
         onChange={(slot, item) => setFiles((old) => ({ ...old, [slot]: item }))} />
-      <p className="ws-hint ws-row"><Info />创建后可在「项目资料」中分别更换。</p>
+      {taskId ? <SubmittedTask id={taskId} apiFetch={apiFetch} /> :
+        <p className="ws-hint ws-row"><Info />创建后可在「项目资料」中分别更换。</p>}
       <footer className="ws-actions">
         <button className="ws-outline" onClick={onClose}>取消</button>
         <button className="ws-primary" disabled={!gem || !medium}
@@ -121,7 +141,8 @@ export function NewProjectDialog({ defaultName, libraries, initialGem, onCreate,
 export const panels = { manifest: "设计清单", files: "项目资料", tasks: "任务记录" };
 export type Panel = keyof typeof panels;
 
-export function ProjectDrawer({ project, panel, libraries, onChange, onClose }: {
+export function ProjectDrawer({ apiFetch, project, panel, libraries, onChange, onClose }: {
+  apiFetch: AuthClient["apiFetch"];
   project: Project;
   panel: Panel;
   libraries: ResourceLibraries;
@@ -129,8 +150,10 @@ export function ProjectDrawer({ project, panel, libraries, onChange, onClose }: 
   onClose: () => void;
 }) {
   const [building, setBuilding] = useState(false);
+  const [taskId, setTaskId] = useState("");
   if (building) {
-    return <GemBuildDialog libraries={libraries} projectName={project.name} onClose={() => setBuilding(false)} />;
+    return <GemBuildDialog apiFetch={apiFetch} projectName={project.name}
+      onSubmitted={setTaskId} onClose={() => setBuilding(false)} />;
   }
 
   return (
@@ -141,12 +164,14 @@ export function ProjectDrawer({ project, panel, libraries, onChange, onClose }: 
           <h3>项目文件</h3>
           <p className="ws-hint">项目内会话共享，更换只影响当前项目。</p>
           <FileFields files={project.files} libraries={libraries} onChange={onChange} onBuild={() => setBuilding(true)} />
+          {taskId && <SubmittedTask id={taskId} apiFetch={apiFetch} />}
         </>
       ) : (
         <div className="ws-empty">
           {panel === "manifest" ? <ClipboardList /> : <Activity />}
           <strong>{panel === "manifest" ? "暂无设计清单内容" : "暂无任务记录"}</strong>
-          <p>{panel === "manifest" ? "设计清单服务暂未接入。" : "任务服务暂未接入，当前不会执行任务。"}</p>
+          <p>{panel === "manifest" ? "设计清单服务暂未接入。" : "本页项目暂未关联服务端任务。"}</p>
+          {panel === "tasks" && <Link className="task-link" onClick={onClose} to="/tasks">查看我的全部任务</Link>}
         </div>
       )}
     </Dialog>

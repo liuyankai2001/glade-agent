@@ -1,5 +1,5 @@
 import {
-  ChevronDown, ChevronRight, Folder, FolderOpen, Library, MessageSquare, Plus, Search, SquarePen,
+  ChevronDown, ChevronRight, Folder, FolderOpen, Library, ListChecks, MessageSquare, Plus, Search, SquarePen,
 } from "lucide-react";
 import { useState } from "react";
 import { Dialog } from "../components/Dialog";
@@ -7,7 +7,7 @@ import type { Project } from "../types/workspace";
 
 export type Navigate = (projectId: string, conversationId?: string | null) => void;
 
-export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onCreate, onSearch, onLibrary }: {
+export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onCreate, onSearch, onLibrary, onTasks }: {
   projects: Project[];
   current: string | null;
   expanded: Set<string>;
@@ -16,12 +16,14 @@ export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onC
   onCreate: () => void;
   onSearch: () => void;
   onLibrary: () => void;
+  onTasks: () => void;
 }) {
   return (
     <>
       <button className="ws-nav-link" onClick={onCreate}><Plus />新建项目</button>
       <button className="ws-nav-link" onClick={onSearch}><Search />搜索</button>
       <button className="ws-nav-link" onClick={onLibrary}><Library />资料库</button>
+      <button className="ws-nav-link" onClick={onTasks}><ListChecks />我的任务</button>
       <h2 className="ws-nav-title">我的项目</h2>
       {!projects.length && <p className="ws-nav-empty">暂无项目</p>}
       {projects.map((project) => {

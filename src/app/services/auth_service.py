@@ -66,7 +66,7 @@ class AuthService:
         async with self._session.begin():
             result = await self._session.execute(stmt)
             saved = result.one_or_none()
-            if not saved:
+            if not saved:   # 已存在记录，但仍在冷却期
                 result = await self._session.execute(
                     select(EmailVerificationCode.create_at).where(
                         EmailVerificationCode.email == email,
@@ -162,8 +162,9 @@ class AuthService:
             settings = get_settings()
             now = get_utcnow()
 
-            refresh_token = token_urlsafe(32)
-            refresh_token_hash = hash_refresh_token(refresh_token)
+            refresh_token = token_urlsafe(32) # 返回一个长度为43的随机字符串
+            refresh_token_hash = hash_refresh_token(refresh_token) # 将这个字符串进行hash到64位，存储
+
             self._session.add(
                 AuthSession(
                     user_id=user.id,

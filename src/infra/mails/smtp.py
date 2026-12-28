@@ -1,6 +1,6 @@
 import asyncio
-import smtplib
 import ssl
+import smtplib
 from email.message import EmailMessage
 
 from src.common.config.settings import get_settings

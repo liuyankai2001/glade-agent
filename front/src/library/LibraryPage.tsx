@@ -1,17 +1,18 @@
 import {
   Activity, ArrowDownAZ, ArrowDownWideNarrow, ArrowLeft, ArrowUpWideNarrow, Blocks, Box, Check,
   ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
-  Layers, Library, List, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
+  Layers, Library, List, ListChecks, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useNavigationType } from "react-router";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useNavigationType } from "react-router";
 import { ConfirmDialog } from "../components/Dialog";
 import { Menu } from "../components/Menu";
 import { Shell, type Account } from "../components/Shell";
 import { libraryUrl, type LibraryRoute } from "../router";
+import { taskUrl } from "../tasks/tasks";
 import {
   acceptsText, categories, categoryGroup, categoryGroups, categoryPath, mainCategories, personalCopy,
-  type Category, type LibraryItem, type Resource, type ResourceLibraries, type ResourceSummary,
+  type Category, type LibraryItem, type Resource, type ResourceSummary,
 } from "../types/workspace";
 import { copyResource, ResourceCopyError } from "./copyResource";
 import { deleteResource, pageAfterDeletion } from "./deleteResource";
@@ -19,7 +20,7 @@ import { downloadResource, ResourceDownloadError, saveDownload } from "./downloa
 import { EditResourceDialog } from "./EditResourceDialog";
 import { GemBuildDialog } from "./GemBuildDialog";
 import { LibraryTabs } from "./LibraryTabs";
-import { listResources, mergeResourcePage, type ResourcePage, type ResourceQuery } from "./listResources";
+import { useResourceList } from "./useResourceList";
 import { ResourceDetail, type ResourceAction } from "./ResourceDetail";
 import { RenameDialog, ResourceDialog } from "./ResourceDialog";
 import { ResourceList } from "./ResourceList";
@@ -34,68 +35,16 @@ const sorts = [
   { value: "name_asc", name: "名称排序", icon: ArrowDownAZ },
 ] as const;
 
-type LoadedList = { request: ResourceQuery; data: ResourcePage; firstPage: number };
-
-function canAppend(previous: LoadedList | undefined, next: ResourceQuery): previous is LoadedList {
-  return !!previous && previous.request.source === next.source && previous.request.category === next.category
-    && previous.request.sort === next.sort && previous.request.q === next.q && previous.data.page + 1 === next.page;
-}
-
-function useResourceList(apiFetch: Account["apiFetch"], route: LibraryRoute) {
-  const { source, category, sort, page, q } = route;
-  const [revision, setRevision] = useState(0);
-  const request = useMemo(() => ({ source, category, sort, page, q }), [source, category, sort, page, q, revision]);
-  const [loaded, setLoaded] = useState<LoadedList>();
-  const [failure, setFailure] = useState<{ request: ResourceQuery; message: string }>();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    const timer = window.setTimeout(async () => {
-      try {
-        const next = await listResources(apiFetch, request, signal);
-        if (signal.aborted) return;
-        setLoaded((previous) => {
-          if (canAppend(previous, request)) {
-            return { request, data: mergeResourcePage(previous.data, next), firstPage: previous.firstPage };
-          }
-          // 刷新或直接打开第 N 页时，只取这一页，避免按页码重复请求所有前页。
-          return { request, data: next, firstPage: next.page };
-        });
-      } catch (cause) {
-        if (!signal.aborted) {
-          setFailure({ request, message: cause instanceof Error ? cause.message : "获取资料列表失败，请重试。" });
-        }
-      }
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [apiFetch, request]);
-
-  const current = loaded?.request === request;
-  const error = failure?.request === request ? failure.message : "";
-  const visible = current || canAppend(loaded, request) ? loaded : undefined;
-  const scopeTotal = loaded?.request.source === source && loaded.request.category === category
-    ? loaded.data.scopeTotal : undefined;
-  return {
-    results: visible?.data, firstPage: visible?.firstPage ?? page, scopeTotal,
-    loading: !current && !error, error, reload: () => setRevision((n) => n + 1),
-  };
-}
-
 type Props = {
   route: LibraryRoute;
   account: Account;
-  libraries: ResourceLibraries;
   onSave: (item: Resource) => void;
   onDelete: (id: string) => void;
   onUseGem: (item: Resource) => void;
   onBack: () => void;
 };
 
-export function LibraryPage({ route, account, libraries, onSave, onDelete, onUseGem, onBack }: Props) {
+export function LibraryPage({ route, account, onSave, onDelete, onUseGem, onBack }: Props) {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const { results, firstPage, scopeTotal, loading, error, reload } = useResourceList(account.apiFetch, route);
@@ -110,7 +59,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
   const [action, setAction] = useState<ResourceAction | "add" | "build" | null>(null);
   const content = useResourceContent(account.apiFetch, action === "detail" || action === "edit" ? selected : undefined);
   const [confirming, setConfirming] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<ReactNode>("");
   const downloads = useRef(new Map<LibraryItem["id"], AbortController>());
   const [downloading, setDownloading] = useState<ReadonlySet<LibraryItem["id"]>>(new Set());
   const copies = useRef(new Map<number, AbortController>());
@@ -315,6 +264,7 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
     return (
       <>
         <button className="ws-nav-link" onClick={onBack}><ArrowLeft />返回首页</button>
+        <button className="ws-nav-link" onClick={() => { hide(); void navigate(taskUrl()); }}><ListChecks />我的任务</button>
         <h2 className="ws-nav-title">资料分类</h2>
         {mainCategories.map((key) => {
           const Icon = symbols[key];
@@ -452,7 +402,13 @@ export function LibraryPage({ route, account, libraries, onSave, onDelete, onUse
           </LibraryTabs>
         </section>
       </Shell>
-      {!system && action === "build" && <GemBuildDialog libraries={libraries} onClose={close} />}
+      {!system && action === "build" && (
+        <GemBuildDialog apiFetch={account.apiFetch} defaultName={"GEM 模型 " + ((scopeTotal ?? 0) + 1)}
+          onSubmitted={(id) => setNotice(<>
+            <span>构建任务 {id} 已提交，正在排队。</span>
+            <Link className="task-link" to={taskUrl(id)}>查看任务</Link>
+          </>)} onClose={close} />
+      )}
       {action === "detail" && selected &&
         <ResourceDetail resource={selected} source={source} content={content}
           downloading={downloading.has(selected.id)} copying={"fileId" in selected && copying.has(selected.id)}

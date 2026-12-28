@@ -40,10 +40,11 @@ function LibraryRoutePage({ render }: { render: LibraryRenderer }) {
   return render(route);
 }
 
-export function WorkspaceRoutes({ home, library }: { home: ReactNode; library: LibraryRenderer }) {
+export function WorkspaceRoutes({ home, library, tasks }: { home: ReactNode; library: LibraryRenderer; tasks: ReactNode }) {
   return (
     <Routes>
       <Route path="/" element={home} />
+      <Route path="/tasks/:taskId?" element={tasks} />
       <Route path="/library/:source?/:category?" element={<LibraryRoutePage render={library} />} />
       <Route path="*" element={<Navigate replace to="/" />} />
     </Routes>

@@ -1,80 +1,110 @@
-import { ArrowLeft, Box, ChevronRight, Dna, FolderOpen, Info, Layers, Library, X } from "lucide-react";
-import { useState } from "react";
+import { Box, ChevronRight, Dna, FolderOpen, Info, Layers, Library, X } from "lucide-react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import type { AuthClient } from "../authClient";
 import { Dialog } from "../components/Dialog";
-import { LibraryChoices, LocalFile } from "../components/Files";
+import { LocalFile } from "../components/Files";
 import {
   gemBuildFields, updateBuildFiles,
-  type GemBuildField, type GemBuildFiles, type GemBuildSelection, type ResourceLibraries,
+  type GemBuildField, type GemBuildFiles, type GemBuildSelection,
 } from "../types/workspace";
+import { createGemBuildTask } from "./createGemBuildTask";
+import { GemResourcePicker } from "./GemResourcePicker";
 
 type Props = {
-  libraries: ResourceLibraries;
+  apiFetch: AuthClient["apiFetch"];
+  defaultName?: string;
   projectName?: string;
+  onSubmitted: (taskId: string) => void;
   onClose: () => void;
 };
 
 function fileCaption(item: GemBuildSelection) {
   if (item.source === "local") return "本地 · " + item.file.name;
   const source = item.source === "system" ? "系统" : "个人";
-  return source + " · " + item.name + (item.name === item.file.name ? "" : " · " + item.file.name);
+  return source + " · " + item.name + (item.name === item.filename ? "" : " · " + item.filename);
 }
 
-export function GemBuildDialog({ libraries, projectName, onClose }: Props) {
+export function GemBuildDialog({ apiFetch, defaultName, projectName, onSubmitted, onClose }: Props) {
   const [name, setName] = useState(() => {
     if (projectName) {
       const suggested = projectName + " 模型";
       return suggested.length <= 40 ? suggested : projectName;
     }
-    const total = libraries.personal.filter((item) => item.category === "gem").length;
-    return "GEM 模型 " + (total + 1);
+    return defaultName ?? "GEM 模型 1";
   });
   const [files, setFiles] = useState<GemBuildFiles>({});
   const [picker, setPicker] = useState<GemBuildField | null>(null);
   const [error, setError] = useState<{ key: GemBuildField["key"]; message: string }>();
-  const [unavailable, setUnavailable] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const requestId = useRef<string | null>(null);
   const count = gemBuildFields.filter(({ key }) => files[key]).length;
   const ready = name.trim().length > 0 && count === gemBuildFields.length;
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  function resetSubmission() {
+    requestId.current = null;
+    setSubmitError("");
+  }
 
   function change(field: GemBuildField, selection?: GemBuildSelection) {
     const next = updateBuildFiles(files, field, selection);
     setFiles(next.files);
     setError(next.error ? { key: field.key, message: next.error } : undefined);
-    setUnavailable(false);
+    if (!next.error) resetSubmission();
     setPicker(null);
   }
 
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { model, reference, target } = files;
+    if (pending.current || !name.trim() || !model || !reference || !target) return;
+
+    // 未收到确认时，原表单重试沿用同一个提交标识。
+    const controller = new AbortController();
+    pending.current = controller;
+    requestId.current ??= crypto.randomUUID();
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const taskId = await createGemBuildTask(apiFetch, {
+        modelName: name, files: { model, reference, target },
+      }, requestId.current, controller.signal);
+      if (controller.signal.aborted) return;
+      onSubmitted(taskId);
+      onClose();
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setSubmitError(cause instanceof Error ? cause.message : "任务提交失败，请稍后重试。");
+      }
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setSubmitting(false);
+    }
+  }
+
   if (picker) {
-    const selected = files[picker.key];
-    const back = () => setPicker(null);
     return (
-      <Dialog key="picker" title={"选择" + picker.label} onClose={back}>
-        <LibraryChoices libraries={libraries} category={picker.category} extension={picker.extension}
-          initialSource={selected?.source === "system" ? "system" : "personal"}
-          onChoose={({ name, file }, source) => change(picker, { name, file, source })} />
-        <footer className="ws-actions">
-          <button className="ws-outline" type="button" onClick={back}><ArrowLeft />返回</button>
-        </footer>
-      </Dialog>
+      <GemResourcePicker apiFetch={apiFetch} field={picker}
+        initialSource={files[picker.key]?.source === "system" ? "system" : "personal"}
+        onChoose={(item) => change(picker, item)} onBack={() => setPicker(null)} />
     );
   }
 
   return (
-    <Dialog key="build" title="构建 GEM 模型" onClose={onClose}>
-      <form className="gem-build" onSubmit={(event) => {
-        event.preventDefault();
-        if (!ready) return;
-        setUnavailable(true);
-        event.currentTarget.scrollIntoView({ block: "end" });
-      }}>
+    <Dialog title="构建 GEM 模型" onClose={onClose} busy={submitting}>
+      <form className="gem-build" onSubmit={handleSubmit}>
         <label className="ws-field">模型名称
-          <input className="ws-input" data-autofocus required maxLength={40} value={name}
-            placeholder="输入模型名称" onChange={(event) => { setName(event.target.value); setUnavailable(false); }} />
+          <input className="ws-input" data-autofocus required maxLength={40} value={name} disabled={submitting}
+            placeholder="输入模型名称" onChange={(event) => { setName(event.target.value); resetSubmission(); }} />
         </label>
         <div>
           <div className="ws-row ws-spread gem-caption">
             <span>构建资料</span><small aria-live="polite">已选 {count} / {gemBuildFields.length}</small>
           </div>
-          <div className="gem-fields">
+          <fieldset className="gem-fields" aria-label="构建资料" disabled={submitting}>
             {gemBuildFields.map((field) => {
               const selected = files[field.key];
               const model = field.category === "gem";
@@ -103,15 +133,18 @@ export function GemBuildDialog({ libraries, projectName, onClose }: Props) {
                 </div>
               );
             })}
-          </div>
+          </fieldset>
         </div>
         <div className="ws-row gem-save"><FolderOpen /><span>保存位置</span>我的资料库<ChevronRight />GEM 模型</div>
-        <p role="status" className={`ws-row ws-hint gem-hint${unavailable ? " is-offline" : ""}`}>
-          <Info />{unavailable ? "模型构建服务暂未接入，已保留选择。" : "文件仅在本页使用，不会上传。"}
+        <p className="ws-row ws-hint gem-hint">
+          <Info />{projectName ? "项目暂存于本页，本次任务将独立提交到你的账号。" : "提交时仅上传本地文件，资料库文件直接引用。"}
         </p>
+        {submitError && <p role="alert" className="ws-error">{submitError}</p>}
         <footer className="ws-actions">
-          <button type="button" className="ws-outline" onClick={onClose}>取消</button>
-          <button type="submit" className="ws-primary" disabled={!ready}><Layers />开始构建</button>
+          <button type="button" className="ws-outline" onClick={onClose} disabled={submitting}>取消</button>
+          <button type="submit" className="ws-primary" disabled={!ready || submitting}>
+            <Layers />{submitting ? "正在提交…" : "开始构建"}
+          </button>
         </footer>
       </form>
     </Dialog>

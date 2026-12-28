@@ -82,17 +82,19 @@ export const gemBuildFields = [
 ] as const;
 
 export type GemBuildField = (typeof gemBuildFields)[number];
-export type GemBuildSelection = Attachment & { source: LibrarySource | "local" };
+export type GemBuildSelection = ResourceSummary | (Attachment & { source: "local" });
 export type GemBuildFiles = Partial<Record<GemBuildField["key"], GemBuildSelection>>;
 
-export function fileSelectionError(file: File, extension: string) {
-  if (file.size === 0) return "文件为空，请重新选择。";
-  if (!file.name.toLowerCase().endsWith(extension)) return "请选择 " + extension + " 文件。";
+export function fileSelectionError(file: File | ResourceSummary, extension: string) {
+  const size = "sizeBytes" in file ? file.sizeBytes : file.size;
+  const filename = "filename" in file ? file.filename : file.name;
+  if (size === 0) return "文件为空，请重新选择。";
+  if (!filename.toLowerCase().endsWith(extension)) return "请选择 " + extension + " 文件。";
   return "";
 }
 
 export function updateBuildFiles(files: GemBuildFiles, field: GemBuildField, selection?: GemBuildSelection) {
-  const error = selection ? fileSelectionError(selection.file, field.extension) : "";
+  const error = selection ? fileSelectionError("file" in selection ? selection.file : selection, field.extension) : "";
   if (error) return { files, error };
   const next = { ...files };
   if (selection) next[field.key] = selection;

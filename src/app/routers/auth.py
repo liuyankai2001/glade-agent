@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 async def register_email_code(payload: RegisterEmailCodeRequest,response:Response,auth_service:AuthServiceDep):
     try:
         retry_after_seconds = await auth_service.send_register_email_code(payload.email)
-    except EmailCodeCooldownError as e:  # 用户刷新后又点击发送
+    except EmailCodeCooldownError as e:  # # 已存在记录，但仍在冷却期(用户刷新后又点击发送)
         response.status_code=status.HTTP_429_TOO_MANY_REQUESTS
         return RegisterEmailCodeResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

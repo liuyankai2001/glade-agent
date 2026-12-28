@@ -5,6 +5,7 @@ import { Shell, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
 import { libraryUrl, WorkspaceRoutes } from "../router";
+import { TaskPage } from "../tasks/TaskPage";
 import { localId, snapshot, type Attachment, type Draft, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
@@ -54,6 +55,7 @@ export function Workspace(account: Account) {
           <Sidebar projects={state.projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
             onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
             onSearch={() => { hide(); setDialog({ type: "search" }); }}
+            onTasks={() => { hide(); void goTo("/tasks"); }}
             onCreate={() => { hide(); create(); }} onLibrary={() => { hide(); openLibrary(); }} />
         )}
         breadcrumb={project ? (
@@ -84,7 +86,7 @@ export function Workspace(account: Account) {
         )}
       </Shell>
       {dialog?.type === "create" ? (
-        <NewProjectDialog defaultName={"项目 " + number} initialGem={dialog.gem} libraries={libraries} onClose={close}
+        <NewProjectDialog apiFetch={account.apiFetch} defaultName={"项目 " + number} initialGem={dialog.gem} libraries={libraries} onClose={close}
           onCreate={(name, files) => {
             const id = localId();
             dispatch({ type: "create", id, name, files });
@@ -94,15 +96,15 @@ export function Workspace(account: Account) {
       ) : dialog?.type === "search" ? (
         <SearchDialog projects={state.projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
-        <ProjectDrawer project={project} panel={dialog.type} libraries={libraries} onClose={close}
+        <ProjectDrawer apiFetch={account.apiFetch} project={project} panel={dialog.type} libraries={libraries} onClose={close}
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
       )}
     </div>
   );
 
   return (
-    <WorkspaceRoutes home={home} library={(route) => (
-      <LibraryPage route={route} account={account} libraries={libraries}
+    <WorkspaceRoutes home={home} tasks={<TaskPage account={account} />} library={(route) => (
+      <LibraryPage route={route} account={account}
         onSave={(resource) => dispatch({ type: "save-resource", resource })}
         onDelete={(id) => dispatch({ type: "delete-resource", id })}
         onUseGem={(item) => {
