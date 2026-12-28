@@ -40,13 +40,14 @@ export function Dialog({ title, children, onClose, variant = "center", busy = fa
   );
 }
 
-export function ConfirmDialog({ title, children, onClose, onConfirm, confirmLabel, pendingLabel }: {
+export function ConfirmDialog({ title, children, onClose, onConfirm, confirmLabel, pendingLabel, dismissLabel = "取消" }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   onConfirm: (signal: AbortSignal) => void | Promise<void>;
   confirmLabel: string;
   pendingLabel: string;
+  dismissLabel?: string;
 }) {
   const pending = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +76,7 @@ export function ConfirmDialog({ title, children, onClose, onConfirm, confirmLabe
       {children}
       {error && <p className="ws-error" role="alert">{error}</p>}
       <footer className="ws-actions">
-        <button type="button" className="ws-outline" data-autofocus disabled={busy} onClick={onClose}>取消</button>
+        <button type="button" className="ws-outline" data-autofocus disabled={busy} onClick={onClose}>{dismissLabel}</button>
         <button type="button" className="ws-primary ws-destructive" disabled={busy} onClick={confirm}>
           {busy ? pendingLabel : confirmLabel}
         </button>

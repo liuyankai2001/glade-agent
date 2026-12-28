@@ -4,10 +4,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { Dialog } from "../components/Dialog";
+import { ConfirmDialog, Dialog } from "../components/Dialog";
 import { Shell, type Account } from "../components/Shell";
 import { libraryUrl } from "../router";
-import { duration, getTask, isActive, listTasks, taskLabels, taskUrl, type TaskList, type TaskSummary } from "./tasks";
+import { cancelTask, duration, getTask, isActive, listTasks, taskLabels, taskUrl, type TaskList, type TaskSummary } from "./tasks";
 import "./tasks.css";
 
 type ApiFetch = Account["apiFetch"];
@@ -80,7 +80,7 @@ function useTaskQuery<T>(load: (signal: AbortSignal) => Promise<T>, active: (dat
     };
   }, [load, active, paused, revision]);
 
-  return { data, error, busy, updated, refresh: () => setRevision((n) => n + 1) };
+  return { data, setData, error, busy, updated, refresh: () => setRevision((n) => n + 1) };
 }
 
 function TaskError({ message, retry, busy }: { message: string; retry: () => void; busy: boolean }) {
@@ -173,8 +173,20 @@ function TaskRows({ apiFetch, page, paused }: { apiFetch: ApiFetch; page: number
 }
 
 export function TaskDrawer({ id, apiFetch, onClose }: { id: string; apiFetch: ApiFetch; onClose: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [alreadyEnded, setAlreadyEnded] = useState(false);
   const load = useCallback((signal: AbortSignal) => getTask(apiFetch, id, signal), [apiFetch, id]);
-  const { data, error, busy, updated, refresh } = useTaskQuery(load, isActive);
+  // 确认期间暂停轮询。弹窗关闭后重新查询结束时间、结果或失败原因。
+  const { data, setData, error, busy, updated, refresh } = useTaskQuery(load, isActive, confirming);
+
+  async function confirmCancel(signal: AbortSignal) {
+    const status = await cancelTask(apiFetch, id, signal);
+    if (signal.aborted) return;
+    setData((task) => task && { ...task, status });
+    setAlreadyEnded(status !== "cancelled");
+    setConfirming(false);
+  }
+
   return (
     <Dialog variant="drawer" title="任务详情" onClose={onClose}>
       <div className="task-detail">
@@ -203,15 +215,41 @@ export function TaskDrawer({ id, apiFetch, onClose }: { id: string; apiFetch: Ap
               ))}
             </section>
           )}
-          {data.status === "cancelled" && <p className="ws-hint">任务已取消，后续结果不会发布。</p>}
+          {data.status === "cancelled" && (
+            <p className="ws-hint" role="status">
+              {data.started_at ? "任务已取消。计算可能继续，结果不会发布。" : "任务已取消，已停止排队。"}
+            </p>
+          )}
+          {alreadyEnded && <p className="ws-hint" role="status">确认取消时任务已结束，已保留原状态。</p>}
           <div className="ws-row ws-spread task-detail-footer">
             <small>{isActive(data) && !error ? "每 10 秒更新" : "更新于 " + new Date(updated).toLocaleTimeString("zh-CN", { hour12: false })}</small>
-            <button className="ws-outline" type="button" onClick={refresh} disabled={busy}>
-              <RefreshCw className={busy ? "task-spin" : ""} />刷新
-            </button>
+            <div className="ws-row">
+              {isActive(data) && !error && (
+                <button className="ws-outline ws-danger" type="button" onClick={() => setConfirming(true)} disabled={busy}>
+                  <CircleX />取消任务
+                </button>
+              )}
+              <button className="ws-outline" type="button" onClick={refresh} disabled={busy}>
+                <RefreshCw className={busy ? "task-spin" : ""} />刷新
+              </button>
+            </div>
           </div>
         </>}
       </div>
+      {confirming && data && (
+        <ConfirmDialog title="取消任务？" dismissLabel="暂不取消" confirmLabel="确认取消" pendingLabel="正在取消…"
+          onConfirm={confirmCancel} onClose={() => setConfirming(false)}>
+          <div className="task-cancel-info">
+            <strong>{data.model_name || data.title}</strong>
+            <small>任务 #{data.id}</small>
+            <p className="ws-hint">
+              {data.status === "queued"
+                ? "取消后将停止排队。若计算已开始，结果也不会发布。"
+                : "取消后计算可能继续，但结果不会发布。"}
+            </p>
+          </div>
+        </ConfirmDialog>
+      )}
     </Dialog>
   );
 }

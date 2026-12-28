@@ -76,7 +76,7 @@ function SubmittedTask({ id, apiFetch }: { id: string; apiFetch: AuthClient["api
   return (
     <>
       <p className="ws-hint" role="status">
-        <span>构建任务 {id} 已提交，正在排队。</span>
+        <span>构建任务 {id} 已提交。</span>
         <button type="button" className="task-link" onClick={() => setOpen(true)}>查看任务</button>
       </p>
       {open && <TaskDrawer id={id} apiFetch={apiFetch} onClose={() => setOpen(false)} />}

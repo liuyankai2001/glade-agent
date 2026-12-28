@@ -52,25 +52,27 @@ export function duration(task: TaskSummary, now: number) {
 
 type ApiFetch = AuthClient["apiFetch"];
 const invalid = "任务数据格式异常，请稍后重试。";
+const unconfirmed = "未能确认取消结果，请返回任务详情核对状态。";
 
-async function request(apiFetch: ApiFetch, path: string, signal?: AbortSignal) {
+async function request(apiFetch: ApiFetch, path: string, signal?: AbortSignal, method: "GET" | "POST" = "GET") {
+  const cancelling = method === "POST";
   let response: Response;
   try {
-    response = await apiFetch(path, { signal, cache: "no-store" });
+    response = await apiFetch(path, { method, signal, cache: "no-store" });
   } catch (cause) {
     if (cause instanceof Error && cause.name === "AbortError") throw cause;
-    throw new Error("连接失败，请检查网络后重试。");
+    throw new Error(cancelling ? unconfirmed : "连接失败，请检查网络后重试。");
   }
   const result = await response.json().catch(() => null);
   signal?.throwIfAborted();
   if (response.status === 404 && result?.code === "NOT_FOUND") {
-    throw new Error("任务不存在或无权查看。");
+    throw new Error(cancelling ? "任务不存在或无权操作。" : "任务不存在或无权查看。");
   }
   if (response.status === 404 || response.status === 405) {
-    throw new Error("任务查询接口尚未接入。");
+    throw new Error(cancelling ? "取消任务接口尚未接入。" : "任务查询接口尚未接入。");
   }
-  if (!response.ok) throw new Error("暂时无法获取任务，请稍后重试。");
-  if (result?.status_code !== 200 || !result.data) throw new Error(invalid);
+  if (!response.ok) throw new Error(cancelling ? unconfirmed : "暂时无法获取任务，请稍后重试。");
+  if (result?.status_code !== 200 || !result.data) throw new Error(cancelling ? unconfirmed : invalid);
   return result.data;
 }
 
@@ -95,4 +97,16 @@ export async function getTask(apiFetch: ApiFetch, id: string, signal?: AbortSign
     || (data.model_name !== null && typeof data.model_name !== "string")
     || (data.error_message !== null && typeof data.error_message !== "string")) throw new Error(invalid);
   return data;
+}
+
+export async function cancelTask(
+  apiFetch: ApiFetch, id: string, signal?: AbortSignal,
+): Promise<"cancelled" | "succeeded" | "failed"> {
+  const data = await request(apiFetch, "/api/tasks/" + encodeURIComponent(id) + "/cancel", signal, "POST");
+  // 等待用户确认时，任务可能已经完成或失败。
+  const { status } = data;
+  if (data.id !== id || (status !== "cancelled" && status !== "succeeded" && status !== "failed")) {
+    throw new Error(unconfirmed);
+  }
+  return status;
 }

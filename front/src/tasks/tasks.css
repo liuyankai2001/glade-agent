@@ -96,7 +96,12 @@
 .task-failure { color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--paper)); }
 .task-detail :is(.task-failure, .task-files) p { margin-top: 8px; white-space: pre-wrap; }
 .task-files svg { color: var(--green); }
-.task-detail-footer { margin-top: 22px; border-top: 1px solid var(--rule); padding-top: 14px; }
+.task-detail-footer { flex-wrap: wrap; margin-top: 22px; border-top: 1px solid var(--rule); padding-top: 14px; }
+.task-detail-footer > div { margin-left: auto; }
+.task-detail-footer .ws-danger { border-color: color-mix(in srgb, var(--danger) 32%, var(--paper)); }
+.task-detail-footer .ws-danger:enabled:hover { background: color-mix(in srgb, var(--danger) 7%, var(--paper)); }
+.task-cancel-info { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.task-cancel-info .ws-hint { margin-block: 9px 4px; }
 @media (max-width: 1010px) {
   .task-grid { grid-template-columns: minmax(160px, 2fr) 87px 88px 150px 16px; gap: 9px; padding-inline: 4px; }
   .task-duration, .task-columns span:last-child { display: none; }
