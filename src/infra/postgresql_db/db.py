@@ -10,7 +10,7 @@ from src.common.config.settings import get_settings
 
 async_engine: AsyncEngine = create_async_engine(
     url=get_settings().database_url,
-    echo=True,
+    echo=False,
 )
 async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
     async_engine,
