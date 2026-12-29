@@ -511,3 +511,34 @@ class TaskService:
 
         # 3. 判断是否更新成功
         return updated_id is not None
+
+    async def recover_interrupted_tasks(
+            self,
+            running_task_ids: set[int],
+    ) -> int:
+        """将未被调度器跟踪的运行中任务标记为失败，返回更新数量。"""
+
+        # 1. 只更新仍在运行、且不在跟踪集合中的任务
+        stmt = (
+            update(Task)
+            .where(
+                Task.status == TaskStatus.RUNNING,
+                Task.id.not_in(running_task_ids),
+            )
+            .values(
+                status=TaskStatus.FAILED.value,
+                error_code="TASK_INTERRUPTED",
+                error_message="任务执行中断，无法确认执行结果。",
+                finished_at=func.now(),
+            )
+            .returning(Task.id)
+        )
+
+        # 2. 执行更新，取出本次实际更新的任务 ID
+        async with self._session.begin():
+            result = await self._session.scalars(stmt)
+
+            recovered_ids = result.all()
+
+        # 3. 事务提交成功后返回更新数量
+        return len(recovered_ids)
