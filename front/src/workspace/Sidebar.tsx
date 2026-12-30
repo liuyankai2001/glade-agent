@@ -48,7 +48,8 @@ export function Sidebar({
                 aria-expanded={open} aria-label={(open ? "收起" : "展开") + name}>
                 {open ? <ChevronDown /> : <ChevronRight />}
               </button>
-              <button className={`ws-folder${active ? " current" : ""}`} onClick={() => onNavigate(id)}>
+              <button className={`ws-folder${active ? " current" : ""}`} aria-expanded={open}
+                onClick={() => active ? onToggle(id) : onNavigate(id)}>
                 {open ? <FolderOpen /> : <Folder />}<span className="ws-cut" title={name}>{name}</span>
               </button>
               <button className="ws-icon" aria-label={`在「${name}」中新建会话`} onClick={() => onNavigate(id, null)}>
