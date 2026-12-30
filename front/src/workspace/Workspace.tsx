@@ -86,7 +86,7 @@ export function Workspace(account: Account) {
         )}
       </Shell>
       {dialog?.type === "create" ? (
-        <NewProjectDialog apiFetch={account.apiFetch} defaultName={"项目 " + number} initialGem={dialog.gem} libraries={libraries} onClose={close}
+        <NewProjectDialog apiFetch={account.apiFetch} defaultName={"项目 " + number} initialGem={dialog.gem} onClose={close}
           onCreate={(name, files) => {
             const id = localId();
             dispatch({ type: "create", id, name, files });
@@ -96,7 +96,7 @@ export function Workspace(account: Account) {
       ) : dialog?.type === "search" ? (
         <SearchDialog projects={state.projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
-        <ProjectDrawer apiFetch={account.apiFetch} project={project} panel={dialog.type} libraries={libraries} onClose={close}
+        <ProjectDrawer apiFetch={account.apiFetch} project={project} panel={dialog.type} onClose={close}
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
       )}
     </div>

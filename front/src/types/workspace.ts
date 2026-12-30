@@ -40,8 +40,8 @@ export function categoryPath(category: Category) {
   return (group ? group.label + " / " : "") + categories[category];
 }
 
-export type Attachment = Readonly<{ name: string; file: File }>;
-export type Resource = Attachment & Readonly<{
+type LocalAttachment = Readonly<{ name: string; file: File }>;
+export type Resource = LocalAttachment & Readonly<{
   id: string;
   category: Category;
   updatedAt: number;
@@ -52,7 +52,7 @@ export type Resource = Attachment & Readonly<{
 export type LibrarySource = "personal" | "system";
 export type ResourceLibraries = Readonly<Record<LibrarySource, readonly Resource[]>>;
 
-// 列表接口只返回摘要，文件正文仍由持有 File 的本地资料提供。
+// 选用资料库文件时保留资料和文件 ID，无需下载文件正文。
 export type ResourceSummary = Readonly<{
   id: number;
   fileId: number;
@@ -66,6 +66,7 @@ export type ResourceSummary = Readonly<{
 }>;
 
 export type LibraryItem = Resource | ResourceSummary;
+export type Attachment = LocalAttachment | ResourceSummary;
 
 export function resourceOrigin(item: LibraryItem, source: LibrarySource) {
   if (source === "system") return "系统预置";
@@ -82,7 +83,7 @@ export const gemBuildFields = [
 ] as const;
 
 export type GemBuildField = (typeof gemBuildFields)[number];
-export type GemBuildSelection = ResourceSummary | (Attachment & { source: "local" });
+export type GemBuildSelection = ResourceSummary | (LocalAttachment & { source: "local" });
 export type GemBuildFiles = Partial<Record<GemBuildField["key"], GemBuildSelection>>;
 
 export function fileSelectionError(file: File | ResourceSummary, extension: string) {
@@ -127,9 +128,12 @@ export function formatSize(size: number) {
   return (size / 1024 / 1024).toFixed(1) + " MB";
 }
 
-// Files are immutable. Retain their bytes without retaining a mutable library record.
-export function snapshot({ name, file }: Attachment): Attachment {
-  return { name, file };
+export function attachmentFilename(item: Attachment) {
+  return "file" in item ? item.file.name : item.filename;
+}
+
+export function snapshot(item: Attachment): Attachment {
+  return "file" in item ? { name: item.name, file: item.file } : { ...item };
 }
 
 let nextId = 0;

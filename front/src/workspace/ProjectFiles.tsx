@@ -3,23 +3,24 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { AuthClient } from "../authClient";
 import { Dialog } from "../components/Dialog";
-import { LibraryChoices, LocalFile } from "../components/Files";
+import { LocalFile, ResourceChoices } from "../components/Files";
 import { GemBuildDialog } from "../library/GemBuildDialog";
 import { TaskDrawer } from "../tasks/TaskPage";
 import {
-  categories, projectSlots, snapshot,
-  type Attachment, type Project, type ProjectFiles, type ProjectSlot, type ResourceLibraries,
+  attachmentFilename, categories, projectSlots, snapshot,
+  type Attachment, type Project, type ProjectFiles, type ProjectSlot,
 } from "../types/workspace";
 
 type FileFieldsProps = {
   files: Partial<ProjectFiles>;
-  libraries: ResourceLibraries;
+  apiFetch: AuthClient["apiFetch"];
   onChange: (slot: ProjectSlot, item: Attachment) => void;
   onBuild: () => void;
 };
 
-function FileFields({ files, libraries, onChange, onBuild }: FileFieldsProps) {
+function FileFields({ files, apiFetch, onChange, onBuild }: FileFieldsProps) {
   const [picker, setPicker] = useState<ProjectSlot | null>(null);
+  const current = picker && files[picker];
 
   function setFile(slot: ProjectSlot, item: Attachment) {
     onChange(slot, snapshot(item));
@@ -37,7 +38,7 @@ function FileFields({ files, libraries, onChange, onBuild }: FileFieldsProps) {
               <span className={`ws-symbol is-${slot}`}>{slot === "gem" ? <Box /> : <FlaskConical />}</span>
               <div className="ws-copy">
                 <strong>{label}</strong>
-                {selected && <small title={selected.file.name}>{selected.name}</small>}
+                {selected && <small title={attachmentFilename(selected)}>{selected.name}</small>}
               </div>
             </div>
             <div className="ws-row ws-file-actions">
@@ -59,8 +60,10 @@ function FileFields({ files, libraries, onChange, onBuild }: FileFieldsProps) {
         );
       })}
       {picker && (
-        <Dialog title={(files[picker] ? "更换 " : "选择 ") + categories[picker]} onClose={() => setPicker(null)}>
-          <LibraryChoices libraries={libraries} category={picker} onChoose={(item) => setFile(picker, item)} />
+        <Dialog title={(current ? "更换 " : "选择 ") + categories[picker]} onClose={() => setPicker(null)}>
+          <ResourceChoices apiFetch={apiFetch} category={picker}
+            initialSource={current && "source" in current ? current.source : "personal"}
+            onChoose={(item) => setFile(picker, item)} />
           <footer className="ws-actions">
             <LocalFile onPick={(file) => setFile(picker, { name: file.name, file })} />
             <button type="button" className="ws-outline" onClick={() => setPicker(null)}>返回</button>
@@ -84,10 +87,9 @@ function SubmittedTask({ id, apiFetch }: { id: string; apiFetch: AuthClient["api
   );
 }
 
-export function NewProjectDialog({ apiFetch, defaultName, libraries, initialGem, onCreate, onClose }: {
+export function NewProjectDialog({ apiFetch, defaultName, initialGem, onCreate, onClose }: {
   apiFetch: AuthClient["apiFetch"];
   defaultName: string;
-  libraries: ResourceLibraries;
   initialGem?: Attachment;
   onCreate: (name: string, files: ProjectFiles) => void;
   onClose: () => void;
@@ -123,7 +125,7 @@ export function NewProjectDialog({ apiFetch, defaultName, libraries, initialGem,
           </button>
         )}
       </div>
-      <FileFields files={files} libraries={libraries} onBuild={() => setBuilding(true)}
+      <FileFields files={files} apiFetch={apiFetch} onBuild={() => setBuilding(true)}
         onChange={(slot, item) => setFiles((old) => ({ ...old, [slot]: item }))} />
       {taskId ? <SubmittedTask id={taskId} apiFetch={apiFetch} /> :
         <p className="ws-hint ws-row"><Info />创建后可在「项目资料」中分别更换。</p>}
@@ -141,11 +143,10 @@ export function NewProjectDialog({ apiFetch, defaultName, libraries, initialGem,
 export const panels = { manifest: "设计清单", files: "项目资料", tasks: "任务记录" };
 export type Panel = keyof typeof panels;
 
-export function ProjectDrawer({ apiFetch, project, panel, libraries, onChange, onClose }: {
+export function ProjectDrawer({ apiFetch, project, panel, onChange, onClose }: {
   apiFetch: AuthClient["apiFetch"];
   project: Project;
   panel: Panel;
-  libraries: ResourceLibraries;
   onChange: FileFieldsProps["onChange"];
   onClose: () => void;
 }) {
@@ -163,7 +164,7 @@ export function ProjectDrawer({ apiFetch, project, panel, libraries, onChange, o
         <>
           <h3>项目文件</h3>
           <p className="ws-hint">项目内会话共享，更换只影响当前项目。</p>
-          <FileFields files={project.files} libraries={libraries} onChange={onChange} onBuild={() => setBuilding(true)} />
+          <FileFields files={project.files} apiFetch={apiFetch} onChange={onChange} onBuild={() => setBuilding(true)} />
           {taskId && <SubmittedTask id={taskId} apiFetch={apiFetch} />}
         </>
       ) : (

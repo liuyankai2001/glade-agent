@@ -212,6 +212,28 @@ test("直接选用系统资料不创建个人记录，项目和会话仅保留�
   assert.equal(await source.file.text(), "model");
 });
 
+test("新建项目直接引用个人模型和系统培养基，换成本地文件不影响原附件", async () => {
+  const gem = {
+    id: 21, fileId: 101, source: "personal", category: "gem", name: "我的模型",
+    filename: "model.json", sizeBytes: 500, updatedAt: 1, note: null,
+  };
+  const medium = {
+    ...gem, id: 22, fileId: 102, source: "system", category: "medium", name: "系统培养基", filename: "medium.json",
+  };
+  const state = reduce({
+    type: "create", id: "a", name: "测试项目", files: { gem: snapshot(gem), medium: snapshot(medium) },
+  });
+  const project = activeProject(state);
+  assert.deepEqual(project.files, { gem, medium });
+  assert.deepEqual(state.resources, []);
+
+  const withDraft = workspaceReducer(state, draft("", [snapshot(project.files.gem)]));
+  const changed = workspaceReducer(withDraft, { type: "change-file", slot: "gem", attachment: attachment("local.json") });
+  assert.equal(await activeProject(changed).files.gem.file.text(), "local.json");
+  assert.deepEqual(activeProject(changed).files.medium, medium);
+  assert.deepEqual(changed.drafts[draftKey(project)].attachments, [gem]);
+});
+
 test("同一系统资料可重复复制，个人副本改名、替换和删除都不改变原件", async () => {
   const source = systemItem("original", "protein");
   const first = personalCopy(source);

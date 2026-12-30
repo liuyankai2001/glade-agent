@@ -186,3 +186,23 @@ class QueuedTask(BaseModel):
 
     task_id: int
     task_type: TaskType
+
+
+class ProjectSummary(BaseModel):
+    """单个项目的摘要信息"""
+
+    id: str
+    name: str
+    created_at: datetime
+    updated_at: datetime
+
+class ProjectListData(BaseModel):
+    """项目列表数据"""
+
+    items: list[ProjectSummary]
+    next_cursor: str | None
+
+class ListProjectsResponse(CommonResponse):
+    """获取项目列表响应"""
+
+    data: ProjectListData

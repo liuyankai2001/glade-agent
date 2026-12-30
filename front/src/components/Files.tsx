@@ -1,8 +1,11 @@
 import { ChevronRight, FileText, Search, Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import type { AuthClient } from "../authClient";
 import { LibraryTabs } from "../library/LibraryTabs";
+import { useResourceList } from "../library/useResourceList";
 import {
-  formatSize, libraryItems, type Attachment, type Category, type LibrarySource, type ResourceLibraries,
+  attachmentFilename, fileSelectionError, formatSize, libraryItems,
+  type Attachment, type Category, type LibrarySource, type ResourceLibraries, type ResourceSummary,
 } from "../types/workspace";
 
 export function LocalFile({ onPick, label = "本地上传", className = "ws-outline", accept, ariaLabel }: {
@@ -24,6 +27,66 @@ export function LocalFile({ onPick, label = "本地上传", className = "ws-outl
         <Upload />{label}
       </button>
     </>
+  );
+}
+
+function FileChoice({ item, onClick }: { item: Attachment; onClick: () => void }) {
+  const size = "file" in item ? item.file.size : item.sizeBytes;
+  return (
+    <button className="ws-pick" type="button" onClick={onClick}>
+      <FileText />
+      <span className="ws-copy">
+        <strong>{item.name}</strong>
+        <small>{attachmentFilename(item)} · {formatSize(size)}</small>
+      </span>
+      <ChevronRight />
+    </button>
+  );
+}
+
+export function ResourceChoices({ apiFetch, category, extension, initialSource = "personal", onChoose }: {
+  apiFetch: AuthClient["apiFetch"];
+  category: Category;
+  extension?: string;
+  initialSource?: LibrarySource;
+  onChoose: (item: ResourceSummary) => void;
+}) {
+  const [source, setSource] = useState(initialSource);
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const { results, loading, error, reload } = useResourceList(apiFetch, {
+    source, category, q: query, sort: "updated_desc", page, pageSize: 20,
+  }, query && page === 1 ? 250 : 0);
+  const items = extension ? results?.items.filter((item) => !fileSelectionError(item, extension)) : results?.items;
+  const more = results && results.page * results.pageSize < results.total;
+  const empty = extension ? `当前${more ? "页" : ""}没有可选的 ${extension} 文件。`
+    : query.trim() ? "没有匹配的资料" : "该分类还没有资料，可以从本地选择文件。";
+
+  return (
+    <LibraryTabs source={source} onChange={(next) => { setSource(next); setQuery(""); setPage(1); }}>
+      <div className="ws-choices">
+        <label className="ws-search">
+          <Search />
+          <input type="search" placeholder="搜索资料名称或文件名" aria-label="搜索可选资料" value={query}
+            onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
+        </label>
+        {items?.map((item) => (
+          <FileChoice key={item.id} item={item} onClick={() => onChoose(item)} />
+        ))}
+        {loading && <p className="ws-hint" role="status">正在加载资料…</p>}
+        {error ? (
+          <>
+            <p role="alert" className="ws-error">{error}</p>
+            <button className="ws-outline" type="button" onClick={reload}>重试</button>
+          </>
+        ) : !loading && (
+          <>
+            {!items?.length && <p className="ws-hint">{empty}</p>}
+            {more && <button className="ws-outline" type="button" onClick={() => setPage(page + 1)}>加载更多</button>}
+          </>
+        )}
+      </div>
+    </LibraryTabs>
   );
 }
 
@@ -53,8 +116,8 @@ export function FileChoices({ items, onChoose, empty = "暂无可选资料" }: {
 }) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(20);
-  const matches = items.filter(({ name, file }) =>
-    (name + " " + file.name).toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = items.filter((item) =>
+    (item.name + " " + attachmentFilename(item)).toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
     <div className="ws-choices">
@@ -67,14 +130,7 @@ export function FileChoices({ items, onChoose, empty = "暂无可选资料" }: {
       )}
       {matches.length === 0 && <p className="ws-hint">{query ? "没有匹配的资料" : empty}</p>}
       {matches.slice(0, limit).map((item, index) => (
-        <button className="ws-pick" key={index} type="button" onClick={() => onChoose(item)}>
-          <FileText />
-          <span className="ws-copy">
-            <strong>{item.name}</strong>
-            <small>{item.file.name} · {formatSize(item.file.size)}</small>
-          </span>
-          <ChevronRight />
-        </button>
+        <FileChoice key={index} item={item} onClick={() => onChoose(item)} />
       ))}
       {limit < matches.length && <button className="ws-outline" onClick={() => setLimit(limit + 20)}>加载更多</button>}
     </div>
