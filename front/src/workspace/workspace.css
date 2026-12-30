@@ -253,6 +253,7 @@
 .ws-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 22px; }
 .ws-actions .ws-danger { margin-right: auto; padding: 6px; }
 .glade .ws-field { display: grid; gap: 7px; font-size: 13px; font-weight: 500; }
+.ws-rename .ws-error { text-align: left; margin-top: 8px; }
 .glade .ws-input, .ws-search {
   display: flex;
   gap: 8px;

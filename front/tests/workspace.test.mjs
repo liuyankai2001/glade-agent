@@ -30,6 +30,51 @@ function reduce(...actions) {
   return actions.reduce(workspaceReducer, initialState);
 }
 
+test("重命名其他项目只移动目标 ID，保留当前项目、会话、文件与草稿", () => {
+  const state = reduce(
+    create("a"), draft("A 的会话"), { type: "send", id: "c1" }, draft("草稿 A"),
+    create("b"), draft("B 的草稿"),
+  );
+  const previous = state.projectsById.get("a");
+  const project = { ...summary("a", "改名后"), updatedAt: "2026-12-30T01:00:00Z" };
+  const next = workspaceReducer(state, { type: "rename", project });
+  assert.deepEqual(listedProjects(next).map((item) => item.name), ["改名后", "同名项目"]);
+  assert.equal(activeProject(next), activeProject(state));
+  const renamed = next.projectsById.get("a");
+  assert.equal(renamed.updatedAt, project.updatedAt);
+  assert.equal(renamed.files, previous.files);
+  assert.equal(renamed.conversations, previous.conversations);
+  assert.equal(renamed.activeConversation, "c1");
+  assert.equal(next.drafts[draftKey(renamed)].text, "草稿 A");
+  assert.equal(next.drafts[draftKey(activeProject(next))].text, "B 的草稿");
+  assert.equal(previous.name, "同名项目");
+});
+
+test("提交原名不改变项目顺序，允许不同项目重名", () => {
+  const state = reduce({ type: "project-page", append: false, items: [summary("a", "重名"), summary("b")] });
+  const unchanged = workspaceReducer(state, { type: "rename", project: summary("b") });
+  assert.deepEqual(unchanged.projectIds, ["a", "b"]);
+  const renamed = workspaceReducer(unchanged, { type: "rename", project: summary("b", "重名") });
+  assert.deepEqual(renamed.projectIds, ["b", "a"]);
+  assert.deepEqual(listedProjects(renamed).map((item) => item.name), ["重名", "重名"]);
+  assert.equal(renamed.activeProject, null);
+});
+
+test("迟到的详情可以补全文件，但不能覆盖最新的项目名称和更新时间", () => {
+  const previous = summary("a", "旧名称");
+  const renamed = { ...previous, name: "新名称", updatedAt: "2026-12-30T01:00:00Z" };
+  const file = { kind: "project_file", fileId: 11, name: "模型", filename: "a.json", sizeBytes: 23 };
+  const files = { gem: file, medium: { ...file, fileId: 12 } };
+  const state = reduce(
+    { type: "project-page", append: false, items: [previous] }, { type: "open", projectId: "a" },
+    { type: "rename", project: renamed }, { type: "project-detail", detail: { ...previous, files } },
+  );
+  assert.equal(activeProject(state).name, renamed.name);
+  assert.equal(activeProject(state).updatedAt, renamed.updatedAt);
+  assert.equal(activeProject(state).files, files);
+  assert.equal(activeProject(state).detailLoaded, true);
+});
+
 test("空白工作区没有示例记录，新建会话在首条有效消息后入列", () => {
   const state = reduce(create("a"), draft("   "), { type: "send", id: "skip" });
   assert.equal(activeProject(state).conversations.length, 0);

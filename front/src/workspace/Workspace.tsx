@@ -6,17 +6,20 @@ import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
 import { libraryUrl, WorkspaceRoutes } from "../router";
 import { TaskPage } from "../tasks/TaskPage";
-import { localId, snapshot, type Draft, type FileSelection, type ResourceLibraries } from "../types/workspace";
+import { localId, snapshot, type Draft, type FileSelection, type ProjectSummary, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
 import { getProject, listProjects } from "./projects";
-import { Sidebar, SearchDialog, type Navigate } from "./Sidebar";
+import { RenameProjectDialog, Sidebar, SearchDialog, type Navigate } from "./Sidebar";
 import { activeProject, draftKey, initialState, listedProjects, workspaceReducer } from "./workspaceState";
 import "./workspace.css";
 
 const emptyDraft: Draft = { text: "", attachments: [] };
 const panelIcons = { manifest: ClipboardList, files: Folder, tasks: Activity };
-type WorkspaceDialog = { type: "create"; gem?: FileSelection } | { type: "search" | Panel };
+type WorkspaceDialog =
+  | { type: "create"; gem?: FileSelection }
+  | { type: "rename"; project: ProjectSummary }
+  | { type: "search" | Panel };
 
 export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
@@ -113,6 +116,7 @@ export function Workspace(account: Account) {
           <Sidebar projects={projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
             loading={list.loading} error={list.error} hasMore={!!list.cursor} onLoad={() => void loadProjects(list.cursor)}
             onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
+            onRename={(target) => setDialog({ type: "rename", project: target })}
             onSearch={() => { hide(); setDialog({ type: "search" }); }}
             onTasks={() => { hide(); void goTo("/tasks"); }}
             onCreate={() => { hide(); create(); }} onLibrary={() => { hide(); openLibrary(); }} />
@@ -152,6 +156,14 @@ export function Workspace(account: Account) {
             setExpanded(new Set([project.id]));
             close();
             void loadProjects(null);
+          }} />
+      ) : dialog?.type === "rename" ? (
+        <RenameProjectDialog apiFetch={apiFetch} project={dialog.project} onClose={close}
+          onRenamed={(updated) => {
+            dispatch({ type: "rename", project: updated });
+            close();
+            // 仅在旧列表请求尚未结束时重新加载该页，防止旧名称覆盖改名结果。
+            if (list.loading) void loadProjects(list.cursor);
           }} />
       ) : dialog?.type === "search" ? (
         <SearchDialog projects={projects} onNavigate={navigate} onClose={close} />

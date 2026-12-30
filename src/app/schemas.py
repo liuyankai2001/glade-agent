@@ -271,3 +271,13 @@ class CreateProjectResponse(CommonResponse):
     """创建项目响应"""
 
     data: ProjectSummary
+
+
+class RenameProjectRequest(
+    BaseModel,
+    extra="forbid",
+    str_strip_whitespace=True,
+):
+    """修改项目名称请求"""
+
+    name: str = Field(min_length=1, max_length=40)

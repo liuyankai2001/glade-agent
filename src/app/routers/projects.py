@@ -11,6 +11,7 @@ from src.app.schemas import (
     ListProjectsResponse,
     CreateProjectRequest,
     CreateProjectResponse,
+    RenameProjectRequest,
 )
 from src.app.services.project_service import (
     InvalidProjectCursor,
@@ -22,6 +23,17 @@ router = APIRouter(
     prefix="/api/projects",
     tags=["projects"],
 )
+
+
+def _project_not_found() -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={
+            "status_code": 404,
+            "code": "NOT_FOUND",
+            "message": "项目不存在或无权访问",
+        },
+    )
 
 
 @router.get("", response_model=ListProjectsResponse)
@@ -78,14 +90,7 @@ async def get_project(
     )
 
     if project is None:
-        return JSONResponse(
-            status_code=404,
-            content={
-                "status_code": 404,
-                "code": "NOT_FOUND",
-                "message": "项目不存在或无权访问",
-            },
-        )
+        return _project_not_found()
 
     return {
         "status_code": 200,
@@ -129,3 +134,29 @@ async def create_project(
         message="项目创建成功",
         data=result,
     )
+
+
+@router.patch("/{project_id}")
+async def rename_project(
+    payload: RenameProjectRequest,
+    user: UserDep,
+    session: SessionDep,
+    project_id: int = Path(gt=0, le=2**63 - 1),
+):
+    """修改当前用户的项目名称"""
+
+    project_service = ProjectService(session)
+    project = await project_service.rename_project(
+        owner_id=user.id,
+        project_id=project_id,
+        name=payload.name,
+    )
+
+    if project is None:
+        return _project_not_found()
+
+    return {
+        "status_code": 200,
+        "message": "项目名称修改成功",
+        "data": project,
+    }

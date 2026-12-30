@@ -7,6 +7,7 @@ export type ProjectPage = { items: ProjectSummary[]; nextCursor: string | null }
 
 const invalidList = "项目列表响应异常，请重试。";
 const invalidDetail = "项目详情响应异常，请重试。";
+const invalidRename = "未能确认项目名称，请刷新列表查看。";
 const unconfirmed = "未能确认项目是否已创建，请先查看项目列表，避免重复创建。";
 
 function readSummary(row: Record<string, unknown>, error: string): ProjectSummary {
@@ -17,16 +18,16 @@ function readSummary(row: Record<string, unknown>, error: string): ProjectSummar
   return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
-async function request(apiFetch: ApiFetch, path: string, init: RequestInit, action: "create" | "list" | "detail") {
+async function request(apiFetch: ApiFetch, path: string, init: RequestInit, action: "create" | "list" | "detail" | "rename") {
   const creating = action === "create";
   const expected = creating ? 201 : 200;
-  const target = action === "detail" ? "项目详情" : "项目列表";
+  const operation = action === "rename" ? "修改项目名称" : action === "detail" ? "加载项目详情" : "加载项目列表";
   let response: Response;
   try {
     response = await apiFetch(path, init);
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
-    throw new Error(creating ? unconfirmed : "无法加载" + target + "，请检查网络连接。");
+    throw new Error(creating ? unconfirmed : "无法" + operation + "，请检查网络连接。");
   }
 
   const result = await response.json().catch(() => null);
@@ -36,7 +37,8 @@ async function request(apiFetch: ApiFetch, path: string, init: RequestInit, acti
   if (response.status === 413) throw new Error("上传文件过大，请选择较小的文件。");
   const message = result?.message ?? result?.detail;
   if (typeof message === "string" && message.trim()) throw new Error(message);
-  throw new Error(creating ? "请检查项目名称、GEM 模型和培养基后重试。" : "加载" + target + "失败，请重试。");
+  if (action === "rename" && response.status === 422) throw new Error("项目名称应为 1 至 40 个字符。");
+  throw new Error(creating ? "请检查项目名称、GEM 模型和培养基后重试。" : operation + "失败，请重试。");
 }
 
 export async function listProjects(apiFetch: ApiFetch, cursor: string | null = null, signal?: AbortSignal): Promise<ProjectPage> {
@@ -69,6 +71,20 @@ export async function getProject(apiFetch: ApiFetch, id: string, signal?: AbortS
   const summary = readSummary(data, invalidDetail);
   if (summary.id !== id) throw new Error(invalidDetail);
   return { ...summary, files: { gem: readProjectFile(data.gem), medium: readProjectFile(data.medium) } };
+}
+
+export async function renameProject(
+  apiFetch: ApiFetch, id: string, name: string, signal?: AbortSignal,
+): Promise<ProjectSummary> {
+  const data = await request(apiFetch, "/api/projects/" + encodeURIComponent(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: name.trim() }),
+    signal,
+  }, "rename");
+  const summary = readSummary(data, invalidRename);
+  if (summary.id !== id) throw new Error(invalidRename);
+  return summary;
 }
 
 export async function createProject(

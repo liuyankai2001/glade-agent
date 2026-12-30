@@ -244,6 +244,41 @@ class ProjectService:
         # 6. 返回项目摘要
         return summary
 
+    async def rename_project(
+        self,
+        owner_id: int,
+        project_id: int,
+        name: str,
+    ) -> ProjectSummary | None:
+        """修改当前用户未删除的项目名称，返回项目摘要。"""
+
+        stmt = (
+            select(Project)
+            .where(
+                Project.id == project_id,
+                Project.owner_id == owner_id,
+                Project.is_deleted.is_(False),
+            )
+            .with_for_update()
+        )
+
+        async with self._session.begin():
+            project = await self._session.scalar(stmt)
+            if project is None:
+                return None
+
+            # 名称变化时由 ORM 自动更新 updated_at，原名提交不改变排序。
+            if project.name != name:
+                project.name = name
+                await self._session.flush()
+
+            return ProjectSummary(
+                id=str(project.id),
+                name=project.name,
+                created_at=project.created_at,
+                updated_at=project.updated_at,
+            )
+
     async def _resolve_project_file(
         self,
         owner_id: int,

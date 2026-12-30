@@ -20,6 +20,7 @@ export type Action =
   | { type: "project-page"; items: ProjectSummary[]; append: boolean }
   | { type: "project-detail"; detail: ProjectDetail }
   | { type: "create"; project: ProjectSummary; files: ProjectFiles }
+  | { type: "rename"; project: ProjectSummary }
   | { type: "open"; projectId: string; conversationId?: string | null }
   | { type: "change-file"; slot: ProjectSlot; attachment: Attachment }
   | { type: "draft"; draft: Draft }
@@ -66,7 +67,10 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
     case "project-detail": {
       const project = activeProject(state);
       if (project?.id !== action.detail.id) return state;
-      return updateProject(state, { ...project, ...action.detail, detailLoaded: true });
+      // 详情请求可能比重命名先发后到，仍可使用它返回的文件。
+      const data = Date.parse(action.detail.updatedAt) < Date.parse(project.updatedAt)
+        ? { files: action.detail.files } : action.detail;
+      return updateProject(state, { ...project, ...data, detailLoaded: true });
     }
     case "create": {
       // 创建接口只返回摘要，本地选择还没有服务端分配的文件 ID。
@@ -74,6 +78,17 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
         ...action.project, files: action.files, detailLoaded: false, activeConversation: null, conversations: [],
       };
       return { ...updateProject(state, project), projectIds: [...new Set([project.id, ...state.projectIds])] };
+    }
+    case "rename": {
+      const { id } = action.project;
+      const previous = state.projectsById.get(id);
+      if (!previous) return state;
+      return {
+        ...state,
+        projectsById: new Map(state.projectsById).set(id, { ...previous, ...action.project }),
+        projectIds: previous.name === action.project.name
+          ? state.projectIds : [id, ...state.projectIds.filter((item) => item !== id)],
+      };
     }
     case "open": {
       const project = state.projectsById.get(action.projectId);

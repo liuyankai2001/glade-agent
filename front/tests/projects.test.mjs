@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAuthClient } from "../src/authClient.ts";
-import { createProject, getProject, listProjects } from "../src/workspace/projects.ts";
+import { createProject, getProject, listProjects, renameProject } from "../src/workspace/projects.ts";
 
 const row = {
   id: "9007199254740993", name: "默认项目名称",
@@ -16,6 +16,41 @@ const detail = {
   gem: { file_id: 101, name: "模型", filename: "a.json", size_bytes: 1011 },
   medium: { file_id: 102, name: "培养基", filename: "b.json", size_bytes: 520 },
 };
+
+test("重命名按项目 ID 发送 PATCH，只提交去掉首尾空白的名称，使用服务端摘要", async (t) => {
+  let request;
+  const updated = { ...row, name: "项目 A", updated_at: "2026-12-30T05:20:00Z" };
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    request = new Request(new URL(path, "https://example.test"), init);
+    return ok(updated);
+  });
+  const { apiFetch } = createAuthClient("test-token", assert.fail);
+  const result = await renameProject(apiFetch, row.id, "  项目 A  ");
+  assert.equal(request.method, "PATCH");
+  assert.equal(request.url, "https://example.test/api/projects/" + row.id);
+  assert.equal(request.headers.get("Authorization"), "Bearer test-token");
+  assert.equal(request.headers.get("Content-Type"), "application/json");
+  assert.deepEqual(await request.json(), { name: "项目 A" });
+  assert.deepEqual(result, { id: row.id, name: updated.name, createdAt: row.created_at, updatedAt: updated.updated_at });
+});
+
+test("重命名失败时显示对应原因，不接受错误项目的响应", async () => {
+  const rename = (apiFetch) => renameProject(apiFetch, row.id, "新名称");
+  await assert.rejects(rename(async () => Response.json({ message: "项目不存在或无权访问" }, { status: 404 })), /无权访问/);
+  await assert.rejects(rename(async () => Response.json({ detail: [] }, { status: 422 })), /40 个字符/);
+  await assert.rejects(rename(async () => { throw new TypeError("offline"); }), /无法修改项目名称/);
+  await assert.rejects(rename(async () => ok({ ...row, id: "2" })), /未能确认项目名称/);
+});
+
+test("离开页面后，已取消的重命名请求不会更新项目", async () => {
+  const controller = new AbortController();
+  const pending = renameProject(async (_, init) => {
+    assert.equal(init.signal, controller.signal);
+    controller.abort();
+    return ok(row);
+  }, row.id, "新名称", controller.signal);
+  await assert.rejects(pending, { name: "AbortError" });
+});
 
 test("按项目 ID 获取两份文件摘要，不依赖原资料库记录", async (t) => {
   let request;

@@ -29,6 +29,11 @@ export function Menu({ label, trigger, children, align = "left", className = "ws
       if (!anchor.contains(node) && !box.contains(node)) setOpen(false);
     }
     function close() { setOpen(false); }
+    function onScroll() {
+      // 打开菜单前的滚动事件可能延迟到达，按钮位置未变时保留菜单。
+      const current = anchor.getBoundingClientRect();
+      if (current.top !== rect.top || current.left !== rect.left) close();
+    }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -39,13 +44,13 @@ export function Menu({ label, trigger, children, align = "left", className = "ws
     document.addEventListener("keydown", escape);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    document.addEventListener("scroll", outside, true);
+    document.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("keydown", escape);
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
-      document.removeEventListener("scroll", outside, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", close);
     };
   }, [open, align]);

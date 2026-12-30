@@ -1,14 +1,17 @@
 import {
-  ChevronDown, ChevronRight, Folder, FolderOpen, Library, ListChecks, MessageSquare, Plus, Search, SquarePen,
+  ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Library, ListChecks, MessageSquare, Pencil, Plus, Search, SquarePen,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import type { AuthClient } from "../authClient";
 import { Dialog } from "../components/Dialog";
-import type { Project } from "../types/workspace";
+import { Menu } from "../components/Menu";
+import type { Project, ProjectSummary } from "../types/workspace";
+import { renameProject } from "./projects";
 
 export type Navigate = (projectId: string, conversationId?: string | null) => void;
 
 export function Sidebar({
-  projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate, onCreate, onSearch, onLibrary, onTasks,
+  projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate, onCreate, onRename, onSearch, onLibrary, onTasks,
 }: {
   projects: Project[];
   current: string | null;
@@ -20,6 +23,7 @@ export function Sidebar({
   onToggle: (id: string) => void;
   onNavigate: Navigate;
   onCreate: () => void;
+  onRename: (project: ProjectSummary) => void;
   onSearch: () => void;
   onLibrary: () => void;
   onTasks: () => void;
@@ -49,6 +53,9 @@ export function Sidebar({
               <button className="ws-icon" aria-label={`在「${name}」中新建会话`} onClick={() => onNavigate(id, null)}>
                 <Plus />
               </button>
+              <Menu label={`项目「${name}」的更多操作`} trigger={<Ellipsis />} align="right">
+                <button type="button" onClick={() => onRename(project)}><Pencil />重命名</button>
+              </Menu>
             </div>
             {open && (
               <div className="ws-branch">
@@ -72,6 +79,58 @@ export function Sidebar({
         </div>
       ) : hasMore && <button type="button" className="ws-more-projects" onClick={onLoad}>加载更多项目</button>}
     </>
+  );
+}
+
+export function RenameProjectDialog({ apiFetch, project, onRenamed, onClose }: {
+  apiFetch: AuthClient["apiFetch"];
+  project: ProjectSummary;
+  onRenamed: (project: ProjectSummary) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(project.name);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const trimmed = name.trim();
+  const invalid = !trimmed ? "请输入项目名称。" : Array.from(trimmed).length > 40 ? "项目名称不能超过 40 个字符。" : "";
+  const canSave = !invalid && trimmed !== project.name;
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSave || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await renameProject(apiFetch, project.id, trimmed, controller.signal);
+      if (!controller.signal.aborted) onRenamed(updated);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "修改项目名称失败，请重试。");
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog title="重命名项目" onClose={onClose} busy={saving}>
+      <form className="ws-rename" onSubmit={submit}>
+        <label className="ws-field">项目名称
+          <input className="ws-input" data-autofocus required disabled={saving} value={name}
+            aria-invalid={!!invalid} onFocus={(event) => event.target.select()}
+            onChange={(event) => { setName(event.target.value); setError(""); }} />
+        </label>
+        {(invalid || error) && <p role="alert" className="ws-error">{invalid || error}</p>}
+        <footer className="ws-actions">
+          <button type="button" className="ws-outline" disabled={saving} onClick={onClose}>取消</button>
+          <button type="submit" className="ws-primary" disabled={!canSave || saving}>{saving ? "保存中…" : "保存"}</button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
 
