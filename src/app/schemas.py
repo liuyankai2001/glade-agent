@@ -218,6 +218,23 @@ class ProjectSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+
+class ProjectFileSummary(BaseModel):
+    """项目当前选用的文件摘要"""
+
+    file_id: int
+    name: str
+    filename: str
+    size_bytes: int
+
+
+class ProjectDetail(ProjectSummary):
+    """项目详情及当前使用的两份文件"""
+
+    gem: ProjectFileSummary
+    medium: ProjectFileSummary
+
+
 class ProjectListData(BaseModel):
     """项目列表数据"""
 

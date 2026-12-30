@@ -320,6 +320,9 @@
 .glade .ws-build-link button:hover { text-decoration: underline; background: transparent; }
 .glade .ws-build-link svg { width: 14px; height: 14px; }
 .ws-dialog .ws-project-name { color: var(--muted); padding-bottom: 15px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.ws-detail-error { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 8px 14px; font-size: 13px; }
+.ws-detail-error span { color: var(--error-text); overflow-wrap: anywhere; }
+.ws-detail-error .ws-outline { min-height: 32px; padding: 0 12px; }
 .ws-empty { display: grid; justify-items: center; text-align: center; color: var(--muted); gap: 11px; padding: 70px 0; }
 .ws-empty strong { font-weight: 500; }
 .ws-empty > svg { width: 35px; height: 35px; stroke-width: 1.5; }

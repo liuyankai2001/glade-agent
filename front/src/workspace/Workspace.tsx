@@ -6,17 +6,17 @@ import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
 import { libraryUrl, WorkspaceRoutes } from "../router";
 import { TaskPage } from "../tasks/TaskPage";
-import { localId, snapshot, type Attachment, type Draft, type ResourceLibraries } from "../types/workspace";
+import { localId, snapshot, type Draft, type FileSelection, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
-import { listProjects } from "./projects";
+import { getProject, listProjects } from "./projects";
 import { Sidebar, SearchDialog, type Navigate } from "./Sidebar";
 import { activeProject, draftKey, initialState, listedProjects, workspaceReducer } from "./workspaceState";
 import "./workspace.css";
 
 const emptyDraft: Draft = { text: "", attachments: [] };
 const panelIcons = { manifest: ClipboardList, files: Folder, tasks: Activity };
-type WorkspaceDialog = { type: "create"; gem?: Attachment } | { type: "search" | Panel };
+type WorkspaceDialog = { type: "create"; gem?: FileSelection } | { type: "search" | Panel };
 
 export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
@@ -55,6 +55,36 @@ export function Workspace(account: Account) {
   const goTo = useNavigate();
   const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
   const project = activeProject(state);
+  const detailId = project && !project.detailLoaded ? project.id : null;
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!detailId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFailure(undefined);
+    getProject(apiFetch, detailId, signal).then(
+      (detail) => {
+        if (!signal.aborted) dispatch({ type: "project-detail", detail });
+      },
+      (cause) => {
+        if (!signal.aborted) {
+          setFailure({ id: detailId, message: cause instanceof Error ? cause.message : "加载项目详情失败。" });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [apiFetch, detailId, attempt]);
+
+  const detailError = failure?.id === detailId ? failure.message : "";
+  const fileStatus = detailError ? (
+    <div className="ws-detail-error" role="alert">
+      <span>{detailError}</span>
+      <button className="ws-outline" onClick={() => setAttempt((n) => n + 1)}>重试</button>
+    </div>
+  ) : detailId ? <p className="ws-hint" role="status">正在加载项目资料…</p> : null;
+
   const chat = project?.conversations.find((item) => item.id === project.activeConversation);
   const close = () => setDialog(null);
   const create = () => setDialog({ type: "create" });
@@ -102,8 +132,9 @@ export function Workspace(account: Account) {
           </div>
         )}
       >
+        {detailError && !dialog && fileStatus}
         {project ? (
-          <ChatPanel project={project} libraries={libraries} chat={chat}
+          <ChatPanel key={project.id} project={project} libraries={libraries} chat={chat} fileStatus={fileStatus}
             draft={state.drafts[draftKey(project)] ?? emptyDraft}
             onDraft={(draft) => dispatch({ type: "draft", draft })}
             onSend={() => {
@@ -125,7 +156,7 @@ export function Workspace(account: Account) {
       ) : dialog?.type === "search" ? (
         <SearchDialog projects={projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
-        <ProjectDrawer apiFetch={account.apiFetch} project={project} panel={dialog.type} onClose={close}
+        <ProjectDrawer apiFetch={apiFetch} project={project} panel={dialog.type} fileStatus={fileStatus} onClose={close}
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
       )}
     </div>

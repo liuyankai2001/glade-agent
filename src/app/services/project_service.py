@@ -6,6 +6,7 @@ from fastapi import UploadFile
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import and_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from src.app.erros.resource_erros import (
     ResourceChangedError,
@@ -17,6 +18,8 @@ from src.app.models.projects import Project
 from src.app.models.resources import Resource
 from src.app.schemas import (
     CreateProjectRequest,
+    ProjectDetail,
+    ProjectFileSummary,
     ProjectListData,
     ProjectSummary,
 )
@@ -129,6 +132,65 @@ class ProjectService:
             next_cursor=next_cursor,
         )
 
+    async def get_project(
+        self,
+        owner_id: int,
+        project_id: int,
+    ) -> ProjectDetail | None:
+        """查询当前用户未删除的项目及其文件摘要。"""
+
+        # 显示名取自项目快照，原始文件名和大小取自各自的文件记录。
+        gem_file = aliased(File)
+        medium_file = aliased(File)
+        stmt = (
+            select(
+                Project.id,
+                Project.name,
+                Project.created_at,
+                Project.updated_at,
+                Project.gem_file_id,
+                Project.gem_name,
+                gem_file.filename.label("gem_filename"),
+                gem_file.size_bytes.label("gem_size_bytes"),
+                Project.medium_file_id,
+                Project.medium_name,
+                medium_file.filename.label("medium_filename"),
+                medium_file.size_bytes.label("medium_size_bytes"),
+            )
+            .join(gem_file, Project.gem_file_id == gem_file.id)
+            .join(medium_file, Project.medium_file_id == medium_file.id)
+            .where(
+                Project.id == project_id,
+                Project.owner_id == owner_id,
+                Project.is_deleted.is_(False),
+            )
+        )
+
+        async with self._session.begin():
+            result = await self._session.execute(stmt)
+            row = result.one_or_none()
+
+        if row is None:
+            return None
+
+        return ProjectDetail(
+            id=str(row.id),
+            name=row.name,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+            gem=ProjectFileSummary(
+                file_id=row.gem_file_id,
+                name=row.gem_name,
+                filename=row.gem_filename,
+                size_bytes=row.gem_size_bytes,
+            ),
+            medium=ProjectFileSummary(
+                file_id=row.medium_file_id,
+                name=row.medium_name,
+                filename=row.medium_filename,
+                size_bytes=row.medium_size_bytes,
+            ),
+        )
 
     async def create_project(
         self,

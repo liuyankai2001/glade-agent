@@ -1,4 +1,4 @@
-import type { Attachment, Draft, Project, ProjectFiles, ProjectSlot, ProjectSummary, Resource } from "../types/workspace";
+import type { Attachment, Draft, Project, ProjectDetail, ProjectFiles, ProjectSlot, ProjectSummary, Resource } from "../types/workspace";
 
 export type WorkspaceState = {
   activeProject: string | null;
@@ -18,6 +18,7 @@ export const initialState: WorkspaceState = {
 
 export type Action =
   | { type: "project-page"; items: ProjectSummary[]; append: boolean }
+  | { type: "project-detail"; detail: ProjectDetail }
   | { type: "create"; project: ProjectSummary; files: ProjectFiles }
   | { type: "open"; projectId: string; conversationId?: string | null }
   | { type: "change-file"; slot: ProjectSlot; attachment: Attachment }
@@ -57,14 +58,20 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
         ids.add(item.id);
         const previous = projectsById.get(item.id);
         projectsById.set(item.id, previous ? { ...previous, ...item } : {
-          ...item, files: null, activeConversation: null, conversations: [],
+          ...item, files: null, detailLoaded: false, activeConversation: null, conversations: [],
         });
       }
       return { ...state, projectIds: [...ids], projectsById };
     }
+    case "project-detail": {
+      const project = activeProject(state);
+      if (project?.id !== action.detail.id) return state;
+      return updateProject(state, { ...project, ...action.detail, detailLoaded: true });
+    }
     case "create": {
+      // 创建接口只返回摘要，本地选择还没有服务端分配的文件 ID。
       const project: Project = {
-        ...action.project, files: action.files, activeConversation: null, conversations: [],
+        ...action.project, files: action.files, detailLoaded: false, activeConversation: null, conversations: [],
       };
       return { ...updateProject(state, project), projectIds: [...new Set([project.id, ...state.projectIds])] };
     }

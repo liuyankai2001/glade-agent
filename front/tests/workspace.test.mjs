@@ -249,6 +249,40 @@ test("按服务端顺序加载项目，翻页按 ID 去重，同名项目可以�
   assert.equal(activeProject(state).id, "2");
 });
 
+test("详情按项目隔离，列表刷新和切换会话保留文件、会话与草稿", () => {
+  const gem = { kind: "project_file", name: "模型", filename: "model.json", fileId: 11, sizeBytes: 90 };
+  const medium = { ...gem, name: "培养基", fileId: 12, filename: "medium.json" };
+  const detail = { ...summary("a"), files: { gem, medium } };
+  const page = { type: "project-page", items: [summary("a"), summary("b")], append: false };
+  const first = reduce(page, { type: "open", projectId: "a" }, draft("开场"), { type: "send", id: "m1" }, draft("草稿"));
+  assert.equal(activeProject(first).detailLoaded, false);
+  const loaded = workspaceReducer(first, { type: "project-detail", detail });
+  const other = workspaceReducer(loaded, { type: "open", projectId: "b" });
+  assert.equal(activeProject(other).files, null);
+  assert.equal(workspaceReducer(other, { type: "project-detail", detail }), other);
+  const back = workspaceReducer(workspaceReducer(other, page), { type: "open", projectId: "a" });
+  const project = activeProject(back);
+  assert.equal(project.detailLoaded, true);
+  assert.equal(project.activeConversation, "m1");
+  assert.equal(back.drafts[draftKey(project)].text, "草稿");
+  assert.deepEqual(snapshot(project.files.gem), gem);
+  assert.deepEqual(project.files.medium, medium);
+});
+
+test("新项目仍需获取服务端文件 ID，引用的文件不随本页更换而改变", () => {
+  const created = reduce(create("a"));
+  assert.equal(activeProject(created).detailLoaded, false);
+  const gem = { kind: "project_file", fileId: 11, name: "模型", filename: "a.json", sizeBytes: 23 };
+  const detail = { ...summary("a"), files: { gem, medium: { ...gem, fileId: 12 } } };
+  const loaded = workspaceReducer(created, { type: "project-detail", detail });
+  const project = activeProject(loaded);
+  assert.equal(project.detailLoaded, true);
+  const attached = workspaceReducer(loaded, draft("", [snapshot(project.files.gem)]));
+  const changed = workspaceReducer(attached, { type: "change-file", slot: "gem", attachment: attachment("b.json") });
+  assert.equal(activeProject(changed).files.gem.name, "b.json");
+  assert.deepEqual(changed.drafts[draftKey(project)].attachments, [gem]);
+});
+
 test("创建后刷新第一页保留文件，不会丢失其他页的会话和草稿", () => {
   const state = reduce(
     create("1"), draft("原会话"), { type: "send", id: "m" }, draft("未发送"),

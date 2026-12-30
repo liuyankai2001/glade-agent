@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAuthClient } from "../src/authClient.ts";
-import { createProject, listProjects } from "../src/workspace/projects.ts";
+import { createProject, getProject, listProjects } from "../src/workspace/projects.ts";
 
 const row = {
   id: "9007199254740993", name: "默认项目名称",
@@ -11,6 +11,53 @@ const ok = (data, status = 200) => Response.json({ status_code: status, data }, 
 const gem = { id: 21, fileId: 101, source: "personal" };
 const medium = { id: 22, fileId: 102, source: "system" };
 const local = (name) => ({ name, file: new File(["{}"], name) });
+const detail = {
+  ...row,
+  gem: { file_id: 101, name: "模型", filename: "a.json", size_bytes: 1011 },
+  medium: { file_id: 102, name: "培养基", filename: "b.json", size_bytes: 520 },
+};
+
+test("按项目 ID 获取两份文件摘要，不依赖原资料库记录", async (t) => {
+  let request;
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    request = new Request(new URL(path, "https://example.test"), init);
+    return ok(detail);
+  });
+  const { apiFetch } = createAuthClient("test-token", assert.fail);
+  const project = await getProject(apiFetch, row.id);
+  assert.equal(request.method, "GET");
+  assert.equal(request.url, "https://example.test/api/projects/" + row.id);
+  assert.equal(request.headers.get("Authorization"), "Bearer test-token");
+  assert.deepEqual(project, {
+    id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at,
+    files: {
+      gem: { kind: "project_file", fileId: 101, name: "模型", filename: "a.json", sizeBytes: 1011 },
+      medium: { kind: "project_file", fileId: 102, name: "培养基", filename: "b.json", sizeBytes: 520 },
+    },
+  });
+});
+
+test("详情不接受其他项目、缺失文件或无效的文件 ID，保留后端错误消息", async () => {
+  for (const response of [
+    { ...detail, id: "2" }, { ...detail, medium: null },
+    { ...detail, gem: { ...detail.gem, file_id: 0 } },
+  ]) {
+    await assert.rejects(getProject(async () => ok(response), row.id), /项目详情响应异常/);
+  }
+  const missing = async () => Response.json({ code: "NOT_FOUND", message: "项目不存在或无权访问" }, { status: 404 });
+  await assert.rejects(getProject(missing, row.id), /项目不存在或无权访问/);
+  await assert.rejects(getProject(async () => { throw new TypeError("offline"); }, row.id), /无法加载项目详情/);
+});
+
+test("切换项目取消详情请求后丢弃迟到的响应", async () => {
+  const controller = new AbortController();
+  const pending = getProject(async (_, init) => {
+    assert.equal(init.signal, controller.signal);
+    controller.abort();
+    return ok(detail);
+  }, row.id, controller.signal);
+  await assert.rejects(pending, { name: "AbortError" });
+});
 
 test("登录后请求 30 条项目摘要，下一页原样传回游标，保留大整数 ID", async (t) => {
   const cursor = "last/page+=&";

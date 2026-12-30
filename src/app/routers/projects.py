@@ -1,6 +1,5 @@
-from fastapi import APIRouter, Form, Query
+from fastapi import APIRouter, Form, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from src.app.erros.resource_erros import (
@@ -62,6 +61,37 @@ async def list_projects(
         message="查询成功",
         data=result,
     )
+
+
+@router.get("/{project_id}")
+async def get_project(
+    user: UserDep,
+    session: SessionDep,
+    project_id: int = Path(gt=0, le=2**63 - 1),
+):
+    """获取当前用户的项目详情"""
+
+    project_service = ProjectService(session)
+    project = await project_service.get_project(
+        owner_id=user.id,
+        project_id=project_id,
+    )
+
+    if project is None:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "status_code": 404,
+                "code": "NOT_FOUND",
+                "message": "项目不存在或无权访问",
+            },
+        )
+
+    return {
+        "status_code": 200,
+        "message": "查询成功",
+        "data": project,
+    }
 
 
 @router.post("", response_model=CreateProjectResponse, status_code=201)

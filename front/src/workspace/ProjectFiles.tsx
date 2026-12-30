@@ -1,5 +1,5 @@
 import { Activity, ArrowUpRight, Box, Check, ClipboardList, FlaskConical, Info, Library, Pencil, Replace } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { AuthClient } from "../authClient";
 import { Dialog } from "../components/Dialog";
@@ -7,17 +7,17 @@ import { LocalFile, ResourceChoices } from "../components/Files";
 import { GemBuildDialog } from "../library/GemBuildDialog";
 import { TaskDrawer } from "../tasks/TaskPage";
 import {
-  attachmentFilename, categories, projectSlots, snapshot,
-  type Attachment, type Project, type ProjectFiles, type ProjectSlot, type ProjectSummary,
+  attachmentFilename, categories, formatSize, projectSlots, snapshot,
+  type Attachment, type FileSelection, type Project, type ProjectFiles, type ProjectSlot, type ProjectSummary,
 } from "../types/workspace";
 import { createProject } from "./projects";
 
 const defaultName = "默认项目名称";
 
 type FileFieldsProps = {
-  files: Partial<ProjectFiles>;
+  files: Partial<Record<ProjectSlot, Attachment>>;
   apiFetch: AuthClient["apiFetch"];
-  onChange: (slot: ProjectSlot, item: Attachment) => void;
+  onChange: (slot: ProjectSlot, item: FileSelection) => void;
   onBuild: () => void;
 };
 
@@ -25,7 +25,7 @@ function FileFields({ files, apiFetch, onChange, onBuild }: FileFieldsProps) {
   const [picker, setPicker] = useState<ProjectSlot | null>(null);
   const current = picker && files[picker];
 
-  function setFile(slot: ProjectSlot, item: Attachment) {
+  function setFile(slot: ProjectSlot, item: FileSelection) {
     onChange(slot, snapshot(item));
     setPicker(null);
   }
@@ -42,6 +42,11 @@ function FileFields({ files, apiFetch, onChange, onBuild }: FileFieldsProps) {
               <div className="ws-copy">
                 <strong>{label}</strong>
                 {selected && <small title={attachmentFilename(selected)}>{selected.name}</small>}
+                {selected && "kind" in selected && (
+                  <small title={selected.filename}>
+                    {selected.filename !== selected.name && selected.filename + " · "}{formatSize(selected.sizeBytes)}
+                  </small>
+                )}
               </div>
             </div>
             <div className="ws-row ws-file-actions">
@@ -92,7 +97,7 @@ function SubmittedTask({ id, apiFetch }: { id: string; apiFetch: AuthClient["api
 
 export function NewProjectDialog({ apiFetch, initialGem, onCreate, onClose }: {
   apiFetch: AuthClient["apiFetch"];
-  initialGem?: Attachment;
+  initialGem?: FileSelection;
   onCreate: (project: ProjectSummary, files: ProjectFiles) => void;
   onClose: () => void;
 }) {
@@ -170,10 +175,11 @@ export function NewProjectDialog({ apiFetch, initialGem, onCreate, onClose }: {
 export const panels = { manifest: "设计清单", files: "项目资料", tasks: "任务记录" };
 export type Panel = keyof typeof panels;
 
-export function ProjectDrawer({ apiFetch, project, panel, onChange, onClose }: {
+export function ProjectDrawer({ apiFetch, project, panel, fileStatus, onChange, onClose }: {
   apiFetch: AuthClient["apiFetch"];
   project: Project;
   panel: Panel;
+  fileStatus: ReactNode;
   onChange: FileFieldsProps["onChange"];
   onClose: () => void;
 }) {
@@ -190,14 +196,12 @@ export function ProjectDrawer({ apiFetch, project, panel, onChange, onClose }: {
       {panel === "files" ? (
         <>
           <h3>项目文件</h3>
-          {project.files ? (
+          {fileStatus ?? (project.files && (
             <>
               <p className="ws-hint">更换仅在当前页面生效，不会修改已保存的项目资料。</p>
               <FileFields files={project.files} apiFetch={apiFetch} onChange={onChange} onBuild={() => setBuilding(true)} />
             </>
-          ) : (
-            <p className="ws-hint">项目已保存，暂时无法查看已保存的 GEM 模型和培养基。</p>
-          )}
+          ))}
           {taskId && <SubmittedTask id={taskId} apiFetch={apiFetch} />}
         </>
       ) : (

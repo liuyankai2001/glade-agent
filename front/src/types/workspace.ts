@@ -66,7 +66,16 @@ export type ResourceSummary = Readonly<{
 }>;
 
 export type LibraryItem = Resource | ResourceSummary;
-export type Attachment = LocalAttachment | ResourceSummary;
+export type FileSelection = LocalAttachment | ResourceSummary;
+// 项目引用的是创建时保存的文件，无需再依赖原资料库记录。
+export type ProjectFileSummary = Readonly<{
+  kind: "project_file";
+  fileId: number;
+  name: string;
+  filename: string;
+  sizeBytes: number;
+}>;
+export type Attachment = FileSelection | ProjectFileSummary;
 
 export function resourceOrigin(item: LibraryItem, source: LibrarySource) {
   if (source === "system") return "系统预置";
@@ -110,7 +119,7 @@ export function libraryItems(libraries: ResourceLibraries, source: LibrarySource
     && (!extension || !fileSelectionError(item.file, extension)));
 }
 
-export type ProjectFiles = Record<ProjectSlot, Attachment>;
+export type ProjectFiles = Record<ProjectSlot, FileSelection>;
 export type Draft = { text: string; attachments: Attachment[] };
 export type Message = Draft & { id: string };
 export type Conversation = { id: string; title: string; messages: Message[] };
@@ -120,9 +129,12 @@ export type ProjectSummary = {
   createdAt: string;
   updatedAt: string;
 };
+export type ProjectDetail = ProjectSummary & {
+  files: Record<ProjectSlot, ProjectFileSummary>;
+};
 export type Project = ProjectSummary & {
-  // 列表只有项目摘要，当前页面创建的项目还持有用户选择的文件。
-  files: ProjectFiles | null;
+  files: Record<ProjectSlot, Attachment> | null;
+  detailLoaded: boolean;
   activeConversation: string | null;
   conversations: Conversation[];
 };
@@ -137,6 +149,8 @@ export function attachmentFilename(item: Attachment) {
   return "file" in item ? item.file.name : item.filename;
 }
 
+export function snapshot(item: FileSelection): FileSelection;
+export function snapshot(item: Attachment): Attachment;
 export function snapshot(item: Attachment): Attachment {
   return "file" in item ? { name: item.name, file: item.file } : { ...item };
 }

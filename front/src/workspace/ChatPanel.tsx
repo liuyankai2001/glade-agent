@@ -1,5 +1,5 @@
 import { ArrowUp, FileText, Folder, Library, Paperclip, Plus, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "../components/Dialog";
 import { FileChoices, LibraryChoices } from "../components/Files";
 import { Menu } from "../components/Menu";
@@ -58,11 +58,12 @@ function History({ chat }: { chat: Conversation }) {
   );
 }
 
-export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: {
+export function ChatPanel({ project, libraries, chat, draft, fileStatus, onDraft, onSend }: {
   project: Project;
   libraries: ResourceLibraries;
   chat?: Conversation;
   draft: Draft;
+  fileStatus: ReactNode;
   onDraft: (draft: Draft) => void;
   onSend: () => void;
 }) {
@@ -120,8 +121,7 @@ export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: 
             event.target.value = "";
           }} />
           <Menu label="添加附件" trigger={<Plus />} className="ws-attach">
-            <button disabled={!files} title={files ? undefined : "暂时无法读取已保存的项目资料"}
-              onClick={() => setSource("project")}><Folder />引用项目资料</button>
+            <button onClick={() => setSource("project")}><Folder />引用项目资料</button>
             <button onClick={() => setSource("library")}><Library />从资料库选择</button>
             <button onClick={() => local.current?.click()}><Paperclip />本地附件</button>
           </Menu>
@@ -133,7 +133,7 @@ export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: 
           {source === "library" ? (
             <LibraryChoices libraries={libraries} onChoose={(item) => attach([item])} />
           ) : (
-            files && <FileChoices items={projectSlots.map((slot) => files[slot])} onChoose={(item) => attach([item])} />
+            fileStatus ?? (files && <FileChoices items={projectSlots.map((slot) => files[slot])} onChoose={(item) => attach([item])} />)
           )}
         </Dialog>
       )}

@@ -1,10 +1,12 @@
 import type { AuthClient } from "../authClient";
-import type { ProjectFiles, ProjectSummary } from "../types/workspace";
+import type { ProjectDetail, ProjectFiles, ProjectFileSummary, ProjectSummary } from "../types/workspace";
 
 type ApiFetch = AuthClient["apiFetch"];
+type ProjectFileResponse = { file_id: number; name: string; filename: string; size_bytes: number };
 export type ProjectPage = { items: ProjectSummary[]; nextCursor: string | null };
 
 const invalidList = "项目列表响应异常，请重试。";
+const invalidDetail = "项目详情响应异常，请重试。";
 const unconfirmed = "未能确认项目是否已创建，请先查看项目列表，避免重复创建。";
 
 function readSummary(row: Record<string, unknown>, error: string): ProjectSummary {
@@ -15,14 +17,16 @@ function readSummary(row: Record<string, unknown>, error: string): ProjectSummar
   return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
-async function request(apiFetch: ApiFetch, path: string, init: RequestInit, expected: number) {
-  const creating = expected === 201;
+async function request(apiFetch: ApiFetch, path: string, init: RequestInit, action: "create" | "list" | "detail") {
+  const creating = action === "create";
+  const expected = creating ? 201 : 200;
+  const target = action === "detail" ? "项目详情" : "项目列表";
   let response: Response;
   try {
     response = await apiFetch(path, init);
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
-    throw new Error(creating ? unconfirmed : "无法加载项目列表，请检查网络连接。");
+    throw new Error(creating ? unconfirmed : "无法加载" + target + "，请检查网络连接。");
   }
 
   const result = await response.json().catch(() => null);
@@ -32,13 +36,13 @@ async function request(apiFetch: ApiFetch, path: string, init: RequestInit, expe
   if (response.status === 413) throw new Error("上传文件过大，请选择较小的文件。");
   const message = result?.message ?? result?.detail;
   if (typeof message === "string" && message.trim()) throw new Error(message);
-  throw new Error(creating ? "请检查项目名称、GEM 模型和培养基后重试。" : "加载项目列表失败，请重试。");
+  throw new Error(creating ? "请检查项目名称、GEM 模型和培养基后重试。" : "加载" + target + "失败，请重试。");
 }
 
 export async function listProjects(apiFetch: ApiFetch, cursor: string | null = null, signal?: AbortSignal): Promise<ProjectPage> {
   const params = new URLSearchParams({ limit: "30" });
   if (cursor) params.set("cursor", cursor);
-  const data = await request(apiFetch, "/api/projects?" + params, { method: "GET", signal }, 200);
+  const data = await request(apiFetch, "/api/projects?" + params, { method: "GET", signal }, "list");
   if (!Array.isArray(data?.items) || (data.next_cursor !== null && typeof data.next_cursor !== "string")) {
     throw new Error(invalidList);
   }
@@ -46,6 +50,25 @@ export async function listProjects(apiFetch: ApiFetch, cursor: string | null = n
     items: data.items.map((item: Record<string, unknown>) => readSummary(item, invalidList)),
     nextCursor: data.next_cursor,
   };
+}
+
+function readProjectFile(file: ProjectFileResponse): ProjectFileSummary {
+  if (!file || !Number.isSafeInteger(file.file_id) || file.file_id <= 0
+    || typeof file.name !== "string" || typeof file.filename !== "string"
+    || !Number.isSafeInteger(file.size_bytes) || file.size_bytes < 0) {
+    throw new Error(invalidDetail);
+  }
+  return {
+    kind: "project_file", fileId: file.file_id, name: file.name,
+    filename: file.filename, sizeBytes: file.size_bytes,
+  };
+}
+
+export async function getProject(apiFetch: ApiFetch, id: string, signal?: AbortSignal): Promise<ProjectDetail> {
+  const data = await request(apiFetch, "/api/projects/" + encodeURIComponent(id), { method: "GET", signal }, "detail");
+  const summary = readSummary(data, invalidDetail);
+  if (summary.id !== id) throw new Error(invalidDetail);
+  return { ...summary, files: { gem: readProjectFile(data.gem), medium: readProjectFile(data.medium) } };
 }
 
 export async function createProject(
@@ -62,6 +85,6 @@ export async function createProject(
       body.set(slot + "_file_id", String(item.fileId));
     }
   }
-  const data = await request(apiFetch, "/api/projects", { method: "POST", body, signal }, 201);
+  const data = await request(apiFetch, "/api/projects", { method: "POST", body, signal }, "create");
   return readSummary(data, unconfirmed);
 }
