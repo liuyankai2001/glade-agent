@@ -17,6 +17,7 @@ export const initialState: WorkspaceState = {
 };
 
 export type Action =
+  | { type: "home" }
   | { type: "project-page"; items: ProjectSummary[]; append: boolean }
   | { type: "project-detail" | "change-file"; detail: ProjectDetail }
   | { type: "create"; project: ProjectSummary; files: ProjectFiles }
@@ -51,6 +52,8 @@ function updateProject(state: WorkspaceState, project: Project): WorkspaceState 
 
 export function workspaceReducer(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
+    case "home":
+      return { ...state, activeProject: null };
     case "project-page": {
       // 刷新第一页时只重置列表顺序，已打开项目的会话和文件仍留在本页。
       const ids = new Set(action.append ? state.projectIds : []);

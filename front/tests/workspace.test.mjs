@@ -45,6 +45,18 @@ function reduce(...actions) {
   return actions.reduce(workspaceReducer, initialState);
 }
 
+test("点击 GLADE 返回欢迎页，再打开项目时恢复会话和未发送草稿", () => {
+  const state = reduce(
+    create("a"), draft("原会话"), { type: "send", id: "c1" }, draft("保留这份草稿"),
+    { type: "home" },
+  );
+  assert.equal(state.activeProject, null);
+  assert.deepEqual(state.projectIds, ["a"]);
+  const opened = workspaceReducer(state, { type: "open", projectId: "a" });
+  assert.equal(activeProject(opened).activeConversation, "c1");
+  assert.equal(opened.drafts[draftKey(activeProject(opened))].text, "保留这份草稿");
+});
+
 test("删除项目清除其会话和全部草稿，保留同名项目及其当前会话", () => {
   const state = reduce(
     create("1"), draft("项目一"), { type: "send", id: "c1" }, draft("会话草稿"),

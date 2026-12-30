@@ -11,8 +11,10 @@ import { renameProject } from "./projects";
 export type Navigate = (projectId: string, conversationId?: string | null) => void;
 
 export function Sidebar({
-  projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate, onCreate, onRename, onDelete, onSearch, onLibrary, onTasks,
+  section, projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate,
+  onCreate, onRename, onDelete, onSearch, onLibrary, onTasks,
 }: {
+  section: "home" | "library" | "tasks";
   projects: Project[];
   current: string | null;
   expanded: Set<string>;
@@ -33,54 +35,60 @@ export function Sidebar({
     <>
       <button className="ws-nav-link" onClick={onCreate}><Plus />新建项目</button>
       <button className="ws-nav-link" onClick={onSearch}><Search />搜索</button>
-      <button className="ws-nav-link" onClick={onLibrary}><Library />资料库</button>
-      <button className="ws-nav-link" onClick={onTasks}><ListChecks />我的任务</button>
+      <button className="ws-nav-link" aria-current={section === "library" ? "page" : undefined} onClick={onLibrary}>
+        <Library />资料库
+      </button>
+      <button className="ws-nav-link" aria-current={section === "tasks" ? "page" : undefined} onClick={onTasks}>
+        <ListChecks />我的任务
+      </button>
       <h2 className="ws-nav-title">我的项目</h2>
-      {!projects.length && !loading && !error && <p className="ws-nav-empty">暂无项目</p>}
-      {projects.map((project) => {
-        const { id, name, conversations, activeConversation } = project;
-        const open = expanded.has(id);
-        const active = id === current;
-        return (
-          <div key={id} className="ws-tree">
-            <div className="ws-row">
-              <button className="ws-fold" onClick={() => onToggle(id)}
-                aria-expanded={open} aria-label={(open ? "收起" : "展开") + name}>
-                {open ? <ChevronDown /> : <ChevronRight />}
-              </button>
-              <button className={`ws-folder${active ? " current" : ""}`} aria-expanded={open}
-                onClick={() => active ? onToggle(id) : onNavigate(id)}>
-                {open ? <FolderOpen /> : <Folder />}<span className="ws-cut" title={name}>{name}</span>
-              </button>
-              <button className="ws-icon" aria-label={`在「${name}」中新建会话`} onClick={() => onNavigate(id, null)}>
-                <Plus />
-              </button>
-              <Menu label={`项目「${name}」的更多操作`} trigger={<Ellipsis />} align="right">
-                <button type="button" onClick={() => onRename(project)}><Pencil />重命名</button>
-                <button type="button" className="ws-danger" onClick={() => onDelete(project)}><Trash2 />删除</button>
-              </Menu>
-            </div>
-            {open && (
-              <div className="ws-branch">
-                <button aria-current={active && !activeConversation ? "page" : undefined}
-                  onClick={() => onNavigate(id, null)}><SquarePen />新建会话</button>
-                {conversations.map((chat) => (
-                  <button key={chat.id} aria-current={active && activeConversation === chat.id ? "page" : undefined}
-                    onClick={() => onNavigate(id, chat.id)}>
-                    <MessageSquare /><span className="ws-cut" title={chat.title}>{chat.title}</span>
-                  </button>
-                ))}
+      <div className="ws-project-list">
+        {!projects.length && !loading && !error && <p className="ws-nav-empty">暂无项目</p>}
+        {projects.map((project) => {
+          const { id, name, conversations, activeConversation } = project;
+          const open = expanded.has(id);
+          const active = section === "home" && id === current;
+          return (
+            <div key={id} className="ws-tree">
+              <div className="ws-row">
+                <button className="ws-fold" onClick={() => onToggle(id)}
+                  aria-expanded={open} aria-label={(open ? "收起" : "展开") + name}>
+                  {open ? <ChevronDown /> : <ChevronRight />}
+                </button>
+                <button className={`ws-folder${active ? " current" : ""}`} aria-expanded={open}
+                  onClick={() => active ? onToggle(id) : onNavigate(id)}>
+                  {open ? <FolderOpen /> : <Folder />}<span className="ws-cut" title={name}>{name}</span>
+                </button>
+                <button className="ws-icon" aria-label={`在「${name}」中新建会话`} onClick={() => onNavigate(id, null)}>
+                  <Plus />
+                </button>
+                <Menu label={`项目「${name}」的更多操作`} trigger={<Ellipsis />} align="right">
+                  <button type="button" onClick={() => onRename(project)}><Pencil />重命名</button>
+                  <button type="button" className="ws-danger" onClick={() => onDelete(project)}><Trash2 />删除</button>
+                </Menu>
               </div>
-            )}
+              {open && (
+                <div className="ws-branch">
+                  <button aria-current={active && !activeConversation ? "page" : undefined}
+                    onClick={() => onNavigate(id, null)}><SquarePen />新建会话</button>
+                  {conversations.map((chat) => (
+                    <button key={chat.id} aria-current={active && activeConversation === chat.id ? "page" : undefined}
+                      onClick={() => onNavigate(id, chat.id)}>
+                      <MessageSquare /><span className="ws-cut" title={chat.title}>{chat.title}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {loading ? <p className="ws-nav-empty" role="status">正在加载项目…</p> : error ? (
+          <div className="ws-project-error">
+            <p role="alert">{error}</p>
+            <button type="button" onClick={onLoad}>重试</button>
           </div>
-        );
-      })}
-      {loading ? <p className="ws-nav-empty" role="status">正在加载项目…</p> : error ? (
-        <div className="ws-project-error">
-          <p role="alert">{error}</p>
-          <button type="button" onClick={onLoad}>重试</button>
-        </div>
-      ) : hasMore && <button type="button" className="ws-more-projects" onClick={onLoad}>加载更多项目</button>}
+        ) : hasMore && <button type="button" className="ws-more-projects" onClick={onLoad}>加载更多项目</button>}
+      </div>
     </>
   );
 }

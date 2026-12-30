@@ -1,8 +1,8 @@
 import { Activity, ChevronRight, ClipboardList, Folder } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { ConfirmDialog, Dialog } from "../components/Dialog";
-import { Shell, type Account } from "../components/Shell";
+import { Shell, WorkspacePage, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
 import { libraryUrl, WorkspaceRoutes } from "../router";
@@ -57,6 +57,13 @@ export function Workspace(account: Account) {
   const libraries: ResourceLibraries = { personal: state.resources, system: systemResources };
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const goTo = useNavigate();
+  const { pathname, search } = useLocation();
+  const section = pathname.startsWith("/library") ? "library" : pathname.startsWith("/tasks") ? "tasks" : "home";
+  const lastLibrary = useRef(libraryUrl());
+  useEffect(() => {
+    if (section === "library") lastLibrary.current = pathname + search;
+  }, [section, pathname, search]);
+
   const [dialog, setDialog] = useState<WorkspaceDialog | null>(null);
   const project = activeProject(state);
   const detailId = project && !project.detailLoaded ? project.id : null;
@@ -92,12 +99,13 @@ export function Workspace(account: Account) {
   const chat = project?.conversations.find((item) => item.id === project.activeConversation);
   const close = () => setDialog(null);
   const create = () => setDialog({ type: "create" });
-  const openLibrary = () => { void goTo(libraryUrl()); };
-  const goHome = () => { void goTo("/"); };
+  const openLibrary = () => { if (section !== "library") void goTo(lastLibrary.current); };
+  const goHome = () => { if (section !== "home") void goTo("/"); };
 
   const navigate: Navigate = (projectId, conversationId) => {
     dispatch({ type: "open", projectId, conversationId });
     setExpanded((old) => new Set(old).add(projectId));
+    goHome();
     close();
   };
 
@@ -125,51 +133,66 @@ export function Workspace(account: Account) {
   }
 
   const home = (
+    <WorkspacePage footerNote="项目保存在你的账号下，对话和草稿仅保留在本页。"
+      breadcrumb={project ? (
+        <>
+          <strong className="ws-cut" title={project.name}>{project.name}</strong><ChevronRight />
+          <span className="ws-cut" title={chat?.title}>{chat?.title ?? "新建会话"}</span>
+        </>
+      ) : <strong className="ws-mobile-brand">GLADE</strong>}
+      actions={project && (
+        <div className="ws-quick">
+          {(Object.keys(panels) as Panel[]).map((key) => {
+            const Icon = panelIcons[key];
+            return <button key={key} onClick={() => setDialog({ type: key })}><Icon />{panels[key]}</button>;
+          })}
+        </div>
+      )}
+    >
+      {detailError && !dialog && fileStatus}
+      {project ? (
+        <ChatPanel key={project.id} project={project} libraries={libraries} chat={chat} fileStatus={fileStatus}
+          draft={state.drafts[draftKey(project)] ?? emptyDraft}
+          onDraft={(draft) => dispatch({ type: "draft", draft })}
+          onSend={() => {
+            dispatch({ type: "send", id: localId() });
+            setExpanded((old) => new Set(old).add(project.id));
+          }} />
+      ) : (
+        <Welcome username={account.user.username} onCreate={create} onLibrary={openLibrary} />
+      )}
+    </WorkspacePage>
+  );
+
+  return (
     <div className="glade">
-      <Shell account={account}
+      <Shell account={account} onHome={() => { dispatch({ type: "home" }); goHome(); }}
         navigation={(hide) => (
-          <Sidebar projects={projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
+          <Sidebar section={section} projects={projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
             loading={list.loading} error={list.error} hasMore={!!list.cursor} onLoad={() => void loadProjects(list.cursor)}
             onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
-            onRename={(target) => setDialog({ type: "rename", project: target })}
+            onRename={(target) => { hide(); setDialog({ type: "rename", project: target }); }}
             onDelete={(target) => { hide(); setDialog({ type: "delete", project: target }); }}
             onSearch={() => { hide(); setDialog({ type: "search" }); }}
-            onTasks={() => { hide(); void goTo("/tasks"); }}
+            onTasks={() => { hide(); if (section !== "tasks") void goTo("/tasks"); }}
             onCreate={() => { hide(); create(); }} onLibrary={() => { hide(); openLibrary(); }} />
-        )}
-        breadcrumb={project ? (
-          <>
-            <strong className="ws-cut" title={project.name}>{project.name}</strong><ChevronRight />
-            <span className="ws-cut" title={chat?.title}>{chat?.title ?? "新建会话"}</span>
-          </>
-        ) : <strong className="ws-mobile-brand">GLADE</strong>}
-        actions={project && (
-          <div className="ws-quick">
-            {(Object.keys(panels) as Panel[]).map((key) => {
-              const Icon = panelIcons[key];
-              return <button key={key} onClick={() => setDialog({ type: key })}><Icon />{panels[key]}</button>;
-            })}
-          </div>
-        )}
-      >
-        {detailError && !dialog && fileStatus}
-        {project ? (
-          <ChatPanel key={project.id} project={project} libraries={libraries} chat={chat} fileStatus={fileStatus}
-            draft={state.drafts[draftKey(project)] ?? emptyDraft}
-            onDraft={(draft) => dispatch({ type: "draft", draft })}
-            onSend={() => {
-              dispatch({ type: "send", id: localId() });
-              setExpanded((old) => new Set(old).add(project.id));
+        )}>
+        <WorkspaceRoutes home={home} tasks={<TaskPage account={account} onLibrary={openLibrary} />} library={(route) => (
+          <LibraryPage route={route} account={account}
+            onSave={(resource) => dispatch({ type: "save-resource", resource })}
+            onDelete={(id) => dispatch({ type: "delete-resource", id })}
+            onUseGem={(item) => {
+              goHome();
+              setDialog({ type: "create", gem: snapshot(item) });
             }} />
-        ) : (
-          <Welcome username={account.user.username} onCreate={create} onLibrary={openLibrary} />
-        )}
+        )} />
       </Shell>
       {dialog?.type === "create" ? (
         <NewProjectDialog apiFetch={apiFetch} initialGem={dialog.gem} onClose={close}
           onCreate={(project, files) => {
             dispatch({ type: "create", project, files });
             setExpanded(new Set([project.id]));
+            goHome();
             close();
             void loadProjects(null);
           }} />
@@ -202,18 +225,5 @@ export function Workspace(account: Account) {
           }} />
       )}
     </div>
-  );
-
-  return (
-    <WorkspaceRoutes home={home} tasks={<TaskPage account={account} />} library={(route) => (
-      <LibraryPage route={route} account={account}
-        onSave={(resource) => dispatch({ type: "save-resource", resource })}
-        onDelete={(id) => dispatch({ type: "delete-resource", id })}
-        onUseGem={(item) => {
-          goHome();
-          setDialog({ type: "create", gem: snapshot(item) });
-        }}
-        onBack={goHome} />
-    )} />
   );
 }

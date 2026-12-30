@@ -1,12 +1,11 @@
 import {
-  ArrowLeft, Bot, ChevronLeft, ChevronRight, CircleAlert, CircleCheck,
+  Bot, ChevronLeft, ChevronRight, CircleAlert, CircleCheck,
   CircleX, Clock3, FileText, Inbox, Layers, Library, ListChecks, LoaderCircle, RefreshCw, UserRound,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ConfirmDialog, Dialog } from "../components/Dialog";
-import { Shell, type Account } from "../components/Shell";
-import { libraryUrl } from "../router";
+import { WorkspacePage, type Account } from "../components/Shell";
 import { cancelTask, duration, getTask, isActive, listTasks, taskLabels, taskUrl, type TaskList, type TaskSummary } from "./tasks";
 import "./tasks.css";
 
@@ -96,7 +95,9 @@ function hasActive(page: TaskList) {
   return page.items.some(isActive);
 }
 
-function TaskRows({ apiFetch, page, paused }: { apiFetch: ApiFetch; page: number; paused: boolean }) {
+function TaskRows({ apiFetch, page, paused, onLibrary }: {
+  apiFetch: ApiFetch; page: number; paused: boolean; onLibrary: () => void;
+}) {
   const load = useCallback((signal: AbortSignal) => listTasks(apiFetch, page, signal), [apiFetch, page]);
   const { data, error, busy, updated, refresh } = useTaskQuery(load, hasActive, paused);
   const navigate = useNavigate();
@@ -128,7 +129,7 @@ function TaskRows({ apiFetch, page, paused }: { apiFetch: ApiFetch; page: number
           </> : <>
             <strong>还没有任务</strong>
             <p>从资料库提交模型构建后，可以在这里查看进度。</p>
-            <button className="ws-primary" onClick={() => navigate(libraryUrl())}><Library />前往资料库</button>
+            <button className="ws-primary" onClick={onLibrary}><Library />前往资料库</button>
           </>}
         </div>
       )}
@@ -254,7 +255,7 @@ export function TaskDrawer({ id, apiFetch, onClose }: { id: string; apiFetch: Ap
   );
 }
 
-export function TaskPage({ account }: { account: Account }) {
+export function TaskPage({ account, onLibrary }: { account: Account; onLibrary: () => void }) {
   const { taskId } = useParams();
   const [params] = useSearchParams();
   const location = useLocation();
@@ -267,20 +268,11 @@ export function TaskPage({ account }: { account: Account }) {
     else void navigate(taskUrl(undefined, page), { replace: true });
   }
   return (
-    <div className="glade task-workspace">
-      <Shell account={account} breadcrumb={<><ListChecks />任务记录</>}
-        actions={<small className="ws-row"><Clock3 />按提交时间倒序</small>}
-        footerNote="任务记录保存在你的账号下，离开页面不会中断执行。"
-        navigation={(hide) => <>
-          <button className="ws-nav-link" onClick={() => navigate("/")}><ArrowLeft />返回首页</button>
-          <button className="ws-nav-link" onClick={() => navigate(libraryUrl())}><Library />资料库</button>
-          <button className="ws-nav-link" aria-current="page" onClick={() => { hide(); void navigate(taskUrl()); }}>
-            <ListChecks />我的任务
-          </button>
-        </>}>
-        <TaskRows key={page} apiFetch={account.apiFetch} page={page} paused={!!taskId} />
-      </Shell>
+    <WorkspacePage className="task-workspace" breadcrumb={<><ListChecks />我的任务</>}
+      actions={<small className="ws-row"><Clock3 />按提交时间倒序</small>}
+      footerNote="任务记录保存在你的账号下，离开页面不会中断执行。">
+      <TaskRows key={page} apiFetch={account.apiFetch} page={page} paused={!!taskId} onLibrary={onLibrary} />
       {taskId && <TaskDrawer key={taskId} id={taskId} apiFetch={account.apiFetch} onClose={close} />}
-    </div>
+    </WorkspacePage>
   );
 }

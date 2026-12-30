@@ -1,5 +1,5 @@
 import { Ellipsis, LogOut, PanelLeft } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import type { AuthClient } from "../authClient";
 import type { User } from "../types/workspace";
 import { Dialog } from "./Dialog";
@@ -16,13 +16,13 @@ export type Account = {
 type ShellProps = {
   account: Account;
   navigation: (close: () => void) => ReactNode;
-  breadcrumb: ReactNode;
-  actions?: ReactNode;
-  footerNote?: string;
+  onHome: () => void;
   children: ReactNode;
 };
 
-export function Shell({ account, navigation, breadcrumb, actions, footerNote, children }: ShellProps) {
+const ShellContext = createContext<{ toggle: () => void; logoutFailed: boolean } | null>(null);
+
+export function Shell({ account, navigation, onHome, children }: ShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const { user, onLogout, loggingOut, logoutFailed } = account;
@@ -31,6 +31,12 @@ export function Shell({ account, navigation, breadcrumb, actions, footerNote, ch
     if (window.matchMedia("(max-width: 760px)").matches) setMobile(true);
     else setCollapsed(false);
   }
+
+  const brand = (
+    <button type="button" className="ws-home" title="回到首页" onClick={() => { setMobile(false); onHome(); }}>
+      GLADE
+    </button>
+  );
 
   function sidebar(onClose: () => void) {
     return (
@@ -58,7 +64,7 @@ export function Shell({ account, navigation, breadcrumb, actions, footerNote, ch
     <div className={`ws-shell${collapsed ? " ws-collapsed" : ""}`}>
       <aside className="ws-rail">
         <div className="ws-brand ws-row ws-spread">
-          GLADE
+          {brand}
           <button type="button" className="ws-icon" aria-label="收起侧栏" onClick={() => setCollapsed(true)}>
             <PanelLeft />
           </button>
@@ -66,22 +72,37 @@ export function Shell({ account, navigation, breadcrumb, actions, footerNote, ch
         {sidebar(() => {})}
       </aside>
       {mobile && (
-        <Dialog title="GLADE" variant="navigation" onClose={() => setMobile(false)}>
+        <Dialog title={brand} variant="navigation" onClose={() => setMobile(false)}>
           {sidebar(() => setMobile(false))}
         </Dialog>
       )}
-      <main className="ws-main">
-        <header className="ws-header ws-row ws-spread">
-          <div className="ws-row ws-crumbs">
-            <button type="button" className="ws-icon ws-toggle" aria-label="打开侧栏" onClick={toggle}><PanelLeft /></button>
-            {breadcrumb}
-          </div>
-          {actions}
-        </header>
-        {logoutFailed && <p className="ws-error" role="alert">退出登录失败，请重试。</p>}
+      <ShellContext.Provider value={{ toggle, logoutFailed }}>
         {children}
-        <p className="ws-memory">{footerNote ?? "项目保存在你的账号下，对话和草稿仅保留在本页。"}</p>
-      </main>
+      </ShellContext.Provider>
     </div>
+  );
+}
+
+export function WorkspacePage({ className = "", breadcrumb, actions, footerNote, children }: {
+  className?: string;
+  breadcrumb: ReactNode;
+  actions?: ReactNode;
+  footerNote: string;
+  children: ReactNode;
+}) {
+  const { toggle, logoutFailed } = useContext(ShellContext)!;
+  return (
+    <main className={`ws-main ${className}`}>
+      <header className="ws-header ws-row ws-spread">
+        <div className="ws-row ws-crumbs">
+          <button type="button" className="ws-icon ws-toggle" aria-label="打开侧栏" onClick={toggle}><PanelLeft /></button>
+          {breadcrumb}
+        </div>
+        {actions}
+      </header>
+      {logoutFailed && <p className="ws-error" role="alert">退出登录失败，请重试。</p>}
+      {children}
+      <p className="ws-memory">{footerNote}</p>
+    </main>
   );
 }

@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 type DialogProps = {
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   busy?: boolean;

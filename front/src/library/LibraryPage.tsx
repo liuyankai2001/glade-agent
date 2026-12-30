@@ -1,13 +1,12 @@
 import {
-  Activity, ArrowDownAZ, ArrowDownWideNarrow, ArrowLeft, ArrowUpWideNarrow, Blocks, Box, Check,
-  ChevronDown, ChevronRight, CircleDashed, Dna, FlaskConical, FolderOpen, LayoutGrid,
-  Layers, Library, List, ListChecks, LockKeyhole, Plus, Puzzle, Search, SearchX, ShieldCheck, Trash2, Upload,
+  ArrowDownAZ, ArrowDownWideNarrow, ArrowUpWideNarrow, Check, ChevronDown, ChevronRight, FolderOpen, LayoutGrid,
+  Layers, Library, List, LockKeyhole, Plus, Search, SearchX, ShieldCheck, Trash2, Upload,
 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useNavigationType } from "react-router";
 import { ConfirmDialog } from "../components/Dialog";
 import { Menu } from "../components/Menu";
-import { Shell, type Account } from "../components/Shell";
+import { WorkspacePage, type Account } from "../components/Shell";
 import { libraryUrl, type LibraryRoute } from "../router";
 import { taskUrl } from "../tasks/tasks";
 import {
@@ -27,8 +26,6 @@ import { ResourceList } from "./ResourceList";
 import { useResourceContent } from "./useResourceContent";
 import "./library.css";
 
-const symbols = { gem: Box, medium: FlaskConical, genome: Dna, protein: Activity };
-const groupSymbols = { parts: Blocks, plasmidComponents: Puzzle };
 const sorts = [
   { value: "updated_desc", name: "最近更新", icon: ArrowDownWideNarrow },
   { value: "updated_asc", name: "最早更新", icon: ArrowUpWideNarrow },
@@ -41,17 +38,15 @@ type Props = {
   onSave: (item: Resource) => void;
   onDelete: (id: string) => void;
   onUseGem: (item: Resource) => void;
-  onBack: () => void;
 };
 
-export function LibraryPage({ route, account, onSave, onDelete, onUseGem, onBack }: Props) {
+export function LibraryPage({ route, account, onSave, onDelete, onUseGem }: Props) {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const { results, firstPage, scopeTotal, loading, error, reload } = useResourceList(account.apiFetch, route);
   const { source, category, sort, grid, q = "" } = route;
   const system = source === "system";
   const group = categoryGroup(category);
-  const [expanded, setExpanded] = useState({ parts: true, plasmidComponents: true });
   const [draft, setDraft] = useState<{ route: LibraryRoute; text: string }>();
   const query = draft?.route === route ? draft.text : q;
   const [selected, setSelected] = useState<LibraryItem>();
@@ -98,8 +93,7 @@ export function LibraryPage({ route, account, onSave, onDelete, onUseGem, onBack
       close();
       setNotice("");
     }
-    if (group) setExpanded((old) => old[group.id] ? old : { ...old, [group.id]: true });
-  }, [route, navigationType, group]);
+  }, [route, navigationType]);
 
   function changeRoute(changes: Partial<LibraryRoute>, replace = false) {
     setNotice("");
@@ -256,152 +250,121 @@ export function LibraryPage({ route, account, onSave, onDelete, onUseGem, onBack
     close();
   }
 
-  function navigation(hide: () => void) {
-    function choose(key: Category) {
-      changeRoute({ category: key, q: "" });
-      hide();
-    }
-    return (
-      <>
-        <button className="ws-nav-link" onClick={onBack}><ArrowLeft />返回首页</button>
-        <button className="ws-nav-link" onClick={() => { hide(); void navigate(taskUrl()); }}><ListChecks />我的任务</button>
-        <h2 className="ws-nav-title">资料分类</h2>
-        {mainCategories.map((key) => {
-          const Icon = symbols[key];
-          return (
-            <button key={key} className="ws-nav-link" aria-current={category === key ? "page" : undefined}
-              onClick={() => choose(key)}><Icon />{categories[key]}</button>
-          );
-        })}
-        {categoryGroups.map(({ id, label, items }) => {
-          const Icon = groupSymbols[id];
-          const open = expanded[id];
-          return (
-            <Fragment key={id}>
-              <button className="ws-nav-link" aria-expanded={open}
-                onClick={() => setExpanded((current) => ({ ...current, [id]: !current[id] }))}>
-                <Icon />{label}<span className="lib-end">{open ? <ChevronDown /> : <ChevronRight />}</span>
-              </button>
-              {open && (
-                <div className="ws-branch">
-                  {items.map((key) => (
-                    <button key={key} aria-current={category === key ? "page" : undefined}
-                      onClick={() => choose(key)}>{categories[key]}</button>
-                  ))}
-                </div>
-              )}
-            </Fragment>
-          );
-        })}
-        <button disabled className="ws-nav-link lib-soon">
-          <CircleDashed />质粒库<small className="lib-end">待上线</small>
-        </button>
-      </>
-    );
-  }
-
   return (
-    <div className={`glade ws-library is-${category}`}>
-      <Shell account={account} navigation={navigation}
-        footerNote={system ? "系统资料只读。" : "上传的资料和保存的修改会同步到服务器。"}
-        breadcrumb={<><Library />资料库{group && <><ChevronRight />{group.label}</>}</>}
-        actions={<small className="ws-row lib-private">
-          {system ? <><ShieldCheck />系统预置 · 只读</> : <><LockKeyhole />仅自己可见</>}
-        </small>}>
-        <section className="lib-page">
-          <LibraryTabs source={source} onChange={(next) => {
-            close();
-            changeRoute({ source: next, q: "" });
-          }}>
-            <div className="ws-row ws-spread lib-heading">
-              <div className="ws-row"><h1>{categories[category]}</h1><small>{scopeTotal ?? "—"} 份资料</small></div>
-              {!system && (category === "gem" ? (
-                <div className="ws-row lib-gem-actions">
-                  <button className="ws-outline" onClick={() => setAction("add")}><Upload />上传模型</button>
-                  <button className="ws-primary" onClick={() => setAction("build")}><Layers />构建模型</button>
-                </div>
-              ) : (
-                <button className="ws-primary" onClick={() => { setSelected(undefined); setAction("add"); }}>
-                  {acceptsText(category) ? <><Plus />添加序列</> : <><Upload />上传资料</>}
-                </button>
-              ))}
-            </div>
-            <div className="ws-row ws-spread lib-toolbar">
-              <label className="ws-search"><Search />
-                <input type="search" placeholder="名称或文件名" aria-label="搜索资料名称或文件名"
-                  value={query} onChange={(event) => {
-                    setNotice("");
-                    setDraft({ route, text: event.target.value });
-                  }} />
-              </label>
-              <div className="ws-row">
-                <Menu className="lib-sort" label={"排序方式，" + sortLabel} align="right"
-                  trigger={<><SortIcon /><span>{sortLabel}</span></>}>
-                  {sorts.map(({ icon: Icon, name, value }) => (
-                    <button key={value} onClick={() => changeRoute({ sort: value })}>
-                      <Icon />{name}{value === sort && <Check className="lib-end" />}
-                    </button>
+    <WorkspacePage className={`ws-library is-${category}`}
+      footerNote={system ? "系统资料只读。" : "上传的资料和保存的修改会同步到服务器。"}
+      breadcrumb={<><Library />资料库{group && <><ChevronRight />{group.label}</>}</>}
+      actions={<small className="ws-row lib-private">
+        {system ? <><ShieldCheck />系统预置 · 只读</> : <><LockKeyhole />仅自己可见</>}
+      </small>}>
+      <section className="lib-page">
+        <LibraryTabs source={source} onChange={(next) => {
+          close();
+          changeRoute({ source: next, q: "" });
+        }}>
+          <div className="ws-row ws-spread lib-heading">
+            <div className="ws-row">
+              <div className="lib-category">
+                <h1>{categories[category]}</h1><ChevronDown aria-hidden="true" />
+                <select aria-label="资料分类" title="切换资料分类" value={category}
+                  onChange={(event) => changeRoute({ category: event.target.value as Category, q: "" })}>
+                  {mainCategories.map((key) => <option key={key} value={key}>{categories[key]}</option>)}
+                  {categoryGroups.map(({ id, label, items }) => (
+                    <optgroup key={id} label={label}>
+                      {items.map((key) => <option key={key} value={key}>{categories[key]}</option>)}
+                    </optgroup>
                   ))}
-                </Menu>
-                <div className="lib-switch" role="group" aria-label="查看方式">
-                  <button className="ws-icon" aria-label="列表视图" aria-pressed={!grid} onClick={() => changeRoute({ grid: false, page: route.page }, true)}><List /></button>
-                  <button className="ws-icon" aria-label="网格视图" aria-pressed={grid} onClick={() => changeRoute({ grid: true, page: route.page }, true)}><LayoutGrid /></button>
-                </div>
+                  <option disabled value="plasmid">质粒库（待上线）</option>
+                </select>
+              </div>
+              <small>{scopeTotal ?? "—"} 份资料</small>
+            </div>
+            {!system && (category === "gem" ? (
+              <div className="ws-row lib-gem-actions">
+                <button className="ws-outline" onClick={() => setAction("add")}><Upload />上传模型</button>
+                <button className="ws-primary" onClick={() => setAction("build")}><Layers />构建模型</button>
+              </div>
+            ) : (
+              <button className="ws-primary" onClick={() => { setSelected(undefined); setAction("add"); }}>
+                {acceptsText(category) ? <><Plus />添加序列</> : <><Upload />上传资料</>}
+              </button>
+            ))}
+          </div>
+          <div className="ws-row ws-spread lib-toolbar">
+            <label className="ws-search"><Search />
+              <input type="search" placeholder="名称或文件名" aria-label="搜索资料名称或文件名"
+                value={query} onChange={(event) => {
+                  setNotice("");
+                  setDraft({ route, text: event.target.value });
+                }} />
+            </label>
+            <div className="ws-row">
+              <Menu className="lib-sort" label={"排序方式，" + sortLabel} align="right"
+                trigger={<><SortIcon /><span>{sortLabel}</span></>}>
+                {sorts.map(({ icon: Icon, name, value }) => (
+                  <button key={value} onClick={() => changeRoute({ sort: value })}>
+                    <Icon />{name}{value === sort && <Check className="lib-end" />}
+                  </button>
+                ))}
+              </Menu>
+              <div className="lib-switch" role="group" aria-label="查看方式">
+                <button className="ws-icon" aria-label="列表视图" aria-pressed={!grid} onClick={() => changeRoute({ grid: false, page: route.page }, true)}><List /></button>
+                <button className="ws-icon" aria-label="网格视图" aria-pressed={grid} onClick={() => changeRoute({ grid: true, page: route.page }, true)}><LayoutGrid /></button>
               </div>
             </div>
-            <div className="lib-results" key={source + "/" + category + "/" + q + "/" + sort} aria-busy={loading}>
-              {firstPage > 1 && !loading && (
-                <button className="ws-outline lib-more" onClick={() => changeRoute({ page: firstPage - 1 })}>上一页</button>
-              )}
-              {!results ? (
-                <div className="ws-empty">
-                  {error ? (
-                    <>
-                      <strong className="ws-error" role="alert">{error}</strong>
-                      <button className="ws-outline" onClick={reload}>重试</button>
-                    </>
-                  ) : <strong role="status">正在加载资料…</strong>}
-                </div>
-              ) : !results.items.length ? (
-                <div className="ws-empty">
-                  {route.page > 1 ? (
-                    <>
-                      <FolderOpen /><strong>当前页暂无资料</strong>
-                      <button className="ws-outline" onClick={() => changeRoute({ page: 1 })}>返回第一页</button>
-                    </>
-                  ) : q.trim() ? (
-                    <>
-                      <SearchX /><strong>没有匹配的资料</strong>
-                      <button className="ws-outline" onClick={() => changeRoute({ q: "" }, true)}>清空搜索</button>
-                    </>
-                  ) : system ? (
-                    <>
-                      <FolderOpen /><strong>暂无系统资料</strong>
-                      <small>平台发布后，资料会显示在这里。</small>
-                    </>
-                  ) : (
-                    <>
-                      <FolderOpen /><strong>该分类暂无资料</strong>
-                      <button className="ws-outline" onClick={() => setAction("add")}>添加第一份资料</button>
-                    </>
-                  )}
-                </div>
-              ) : <ResourceList rows={results.items} source={source} grid={grid} showOrigin={category === "gem"}
-                downloading={downloading} copying={copying} onAction={edit} />}
-              {results && results.page * results.pageSize < results.total && (
-                <>
-                  {error && <p role="alert" className="ws-error">{error}</p>}
-                  <button className="ws-outline lib-more" disabled={loading}
-                    onClick={error ? reload : () => changeRoute({ page: results.page + 1 })}>
-                    {loading ? "加载中…" : error ? "重试" : "加载更多"}
-                  </button>
-                </>
-              )}
-            </div>
-            <small className="lib-status" role="status">{notice || (query === q && q.trim() && results ? "找到 " + results.total + " 份资料" : "")}</small>
-          </LibraryTabs>
-        </section>
-      </Shell>
+          </div>
+          <div className="lib-results" key={source + "/" + category + "/" + q + "/" + sort} aria-busy={loading}>
+            {firstPage > 1 && !loading && (
+              <button className="ws-outline lib-more" onClick={() => changeRoute({ page: firstPage - 1 })}>上一页</button>
+            )}
+            {!results ? (
+              <div className="ws-empty">
+                {error ? (
+                  <>
+                    <strong className="ws-error" role="alert">{error}</strong>
+                    <button className="ws-outline" onClick={reload}>重试</button>
+                  </>
+                ) : <strong role="status">正在加载资料…</strong>}
+              </div>
+            ) : !results.items.length ? (
+              <div className="ws-empty">
+                {route.page > 1 ? (
+                  <>
+                    <FolderOpen /><strong>当前页暂无资料</strong>
+                    <button className="ws-outline" onClick={() => changeRoute({ page: 1 })}>返回第一页</button>
+                  </>
+                ) : q.trim() ? (
+                  <>
+                    <SearchX /><strong>没有匹配的资料</strong>
+                    <button className="ws-outline" onClick={() => changeRoute({ q: "" }, true)}>清空搜索</button>
+                  </>
+                ) : system ? (
+                  <>
+                    <FolderOpen /><strong>暂无系统资料</strong>
+                    <small>平台发布后，资料会显示在这里。</small>
+                  </>
+                ) : (
+                  <>
+                    <FolderOpen /><strong>该分类暂无资料</strong>
+                    <button className="ws-outline" onClick={() => setAction("add")}>添加第一份资料</button>
+                  </>
+                )}
+              </div>
+            ) : <ResourceList rows={results.items} source={source} grid={grid} showOrigin={category === "gem"}
+              downloading={downloading} copying={copying} onAction={edit} />}
+            {results && results.page * results.pageSize < results.total && (
+              <>
+                {error && <p role="alert" className="ws-error">{error}</p>}
+                <button className="ws-outline lib-more" disabled={loading}
+                  onClick={error ? reload : () => changeRoute({ page: results.page + 1 })}>
+                  {loading ? "加载中…" : error ? "重试" : "加载更多"}
+                </button>
+              </>
+            )}
+          </div>
+          <small className="lib-status" role="status">{notice || (query === q && q.trim() && results ? "找到 " + results.total + " 份资料" : "")}</small>
+        </LibraryTabs>
+      </section>
       {!system && action === "build" && (
         <GemBuildDialog apiFetch={account.apiFetch} defaultName={"GEM 模型 " + ((scopeTotal ?? 0) + 1)}
           onSubmitted={(id) => setNotice(<>
@@ -443,6 +406,6 @@ export function LibraryPage({ route, account, onSave, onDelete, onUseGem, onBack
             : "这份资料将从我的资料库中删除，无法撤销。项目和会话中已保存的副本不受影响。"}</p>
         </ConfirmDialog>
       )}
-    </div>
+    </WorkspacePage>
   );
 }
