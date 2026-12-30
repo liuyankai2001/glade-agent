@@ -1,5 +1,5 @@
 import {
-  ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Library, ListChecks, MessageSquare, Pencil, Plus, Search, SquarePen,
+  ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Library, ListChecks, MessageSquare, Pencil, Plus, Search, SquarePen, Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import type { AuthClient } from "../authClient";
@@ -11,7 +11,7 @@ import { renameProject } from "./projects";
 export type Navigate = (projectId: string, conversationId?: string | null) => void;
 
 export function Sidebar({
-  projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate, onCreate, onRename, onSearch, onLibrary, onTasks,
+  projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate, onCreate, onRename, onDelete, onSearch, onLibrary, onTasks,
 }: {
   projects: Project[];
   current: string | null;
@@ -24,6 +24,7 @@ export function Sidebar({
   onNavigate: Navigate;
   onCreate: () => void;
   onRename: (project: ProjectSummary) => void;
+  onDelete: (project: ProjectSummary) => void;
   onSearch: () => void;
   onLibrary: () => void;
   onTasks: () => void;
@@ -55,6 +56,7 @@ export function Sidebar({
               </button>
               <Menu label={`项目「${name}」的更多操作`} trigger={<Ellipsis />} align="right">
                 <button type="button" onClick={() => onRename(project)}><Pencil />重命名</button>
+                <button type="button" className="ws-danger" onClick={() => onDelete(project)}><Trash2 />删除</button>
               </Menu>
             </div>
             {open && (

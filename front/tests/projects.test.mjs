@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAuthClient } from "../src/authClient.ts";
-import { changeProjectFile, createProject, getProject, listProjects, renameProject } from "../src/workspace/projects.ts";
+import { changeProjectFile, createProject, deleteProject, getProject, listProjects, renameProject } from "../src/workspace/projects.ts";
 
 const row = {
   id: "9007199254740993", name: "默认项目名称",
@@ -16,6 +16,36 @@ const detail = {
   gem: { file_id: 101, name: "模型", filename: "a.json", size_bytes: 1011 },
   medium: { file_id: 102, name: "培养基", filename: "b.json", size_bytes: 520 },
 };
+
+test("按项目 ID 发送带登录凭据的 DELETE，204 空响应无需解析 JSON", async (t) => {
+  const response = new Response(null, { status: 204 });
+  const json = t.mock.method(response, "json");
+  const send = t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(path, "/api/projects/" + row.id);
+    assert.equal(init.method, "DELETE");
+    assert.equal(init.headers.get("Authorization"), "Bearer test-token");
+    assert.equal(init.body, undefined);
+    return response;
+  });
+  const { apiFetch } = createAuthClient("test-token", assert.fail);
+  await deleteProject(apiFetch, row.id);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(json.mock.callCount(), 0);
+});
+
+test("删除失败、非 204 成功响应及离开页面后返回的结果都不触发删除成功", async () => {
+  const remove = (fetch) => deleteProject(fetch, row.id);
+  await assert.rejects(remove(async () => Response.json({ message: "项目不存在或无权访问" }, { status: 404 })), /无权访问/);
+  await assert.rejects(remove(async () => new Response(null, { status: 500 })), /删除项目失败/);
+  await assert.rejects(remove(async () => ok(row)), /未能确认删除/);
+  await assert.rejects(remove(async () => { throw new TypeError("offline"); }), /无法删除项目/);
+  const controller = new AbortController();
+  await assert.rejects(deleteProject(async (_, init) => {
+    assert.equal(init.signal, controller.signal);
+    controller.abort();
+    return new Response(null, { status: 204 });
+  }, row.id, controller.signal), { name: "AbortError" });
+});
 
 test("更换个人模型或系统培养基时仅发送两个 ID，使用 PUT 返回的完整详情", async (t) => {
   const sent = [];

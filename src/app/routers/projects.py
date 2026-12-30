@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Form, HTTPException, Path, Query
+from fastapi import APIRouter, Form, HTTPException, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -199,3 +199,23 @@ async def change_project_file(
         "message": "项目资料更换成功",
         "data": project,
     }
+
+
+@router.delete("/{project_id}", status_code=204)
+async def delete_project(
+    user: UserDep,
+    session: SessionDep,
+    project_id: int = Path(gt=0, le=2**63 - 1),
+):
+    """删除当前用户的项目。"""
+
+    project_service = ProjectService(session)
+    deleted = await project_service.delete_project(
+        owner_id=user.id,
+        project_id=project_id,
+    )
+
+    if not deleted:
+        return _project_not_found()
+
+    return Response(status_code=204)

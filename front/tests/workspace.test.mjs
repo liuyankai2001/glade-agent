@@ -45,6 +45,31 @@ function reduce(...actions) {
   return actions.reduce(workspaceReducer, initialState);
 }
 
+test("删除项目清除其会话和全部草稿，保留同名项目及其当前会话", () => {
+  const state = reduce(
+    create("1"), draft("项目一"), { type: "send", id: "c1" }, draft("会话草稿"),
+    { type: "open", projectId: "1", conversationId: null }, draft("新会话草稿"),
+    create("10"), draft("当前会话"), { type: "send", id: "c2" }, draft("保留的草稿"),
+  );
+  const next = workspaceReducer(state, { type: "delete-project", id: "1" });
+  assert.deepEqual(listedProjects(next).map((p) => p.id), ["10"]);
+  assert.equal(next.projectsById.has("1"), false);
+  assert.equal(activeProject(next), activeProject(state));
+  assert.deepEqual(next.drafts, { "10/c2": state.drafts["10/c2"] });
+  assert.equal(workspaceReducer(next, { type: "open", projectId: "1" }), next);
+  assert.equal(state.projectsById.size, 2);
+});
+
+test("删除当前项目回到欢迎页，迟到的详情不能恢复已删除项目", () => {
+  const state = reduce(create("a"), create("b"), draft("草稿"), { type: "delete-project", id: "b" });
+  assert.equal(state.activeProject, null);
+  assert.deepEqual(state.projectIds, ["a"]);
+  assert.deepEqual(state.drafts, {});
+  assert.equal(workspaceReducer(state, { type: "project-detail", detail: summary("b") }), state);
+  const empty = workspaceReducer(state, { type: "delete-project", id: "a" });
+  assert.deepEqual(listedProjects(empty), []);
+});
+
 test("重命名其他项目只移动目标 ID，保留当前项目、会话、文件与草稿", () => {
   const state = reduce(
     create("a"), draft("A 的会话"), { type: "send", id: "c1" }, draft("草稿 A"),

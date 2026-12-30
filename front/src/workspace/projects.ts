@@ -11,6 +11,7 @@ const invalidRename = "未能确认项目名称，请刷新列表查看。";
 const unconfirmed = "未能确认项目是否已创建，请先查看项目列表，避免重复创建。";
 const operations = {
   create: "创建项目", list: "加载项目列表", detail: "加载项目详情", rename: "修改项目名称", changeFile: "更换项目资料",
+  delete: "删除项目",
 };
 
 function readSummary(row: Record<string, unknown>, error: string): ProjectSummary {
@@ -31,6 +32,12 @@ async function request(apiFetch: ApiFetch, path: string, init: RequestInit, acti
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
     throw new Error(creating ? unconfirmed : "无法" + operation + "，请检查网络连接。");
+  }
+
+  if (action === "delete" && response.ok) {
+    init.signal?.throwIfAborted();
+    if (response.status === 204) return;
+    throw new Error("未能确认删除结果，请刷新项目列表。");
   }
 
   const result = await response.json().catch(() => null);
@@ -79,6 +86,10 @@ function readDetail(id: string, data: Record<string, unknown> & Record<ProjectSl
 export async function getProject(apiFetch: ApiFetch, id: string, signal?: AbortSignal): Promise<ProjectDetail> {
   const data = await request(apiFetch, "/api/projects/" + encodeURIComponent(id), { method: "GET", signal }, "detail");
   return readDetail(id, data);
+}
+
+export async function deleteProject(apiFetch: ApiFetch, id: string, signal?: AbortSignal): Promise<void> {
+  await request(apiFetch, "/api/projects/" + encodeURIComponent(id), { method: "DELETE", signal }, "delete");
 }
 
 export async function renameProject(

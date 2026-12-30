@@ -21,6 +21,7 @@ export type Action =
   | { type: "project-detail" | "change-file"; detail: ProjectDetail }
   | { type: "create"; project: ProjectSummary; files: ProjectFiles }
   | { type: "rename"; project: ProjectSummary }
+  | { type: "delete-project"; id: string }
   | { type: "open"; projectId: string; conversationId?: string | null }
   | { type: "draft"; draft: Draft }
   | { type: "send"; id: string }
@@ -93,6 +94,21 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
         projectsById: new Map(state.projectsById).set(id, { ...previous, ...action.project }),
         projectIds: previous.name === action.project.name
           ? state.projectIds : [id, ...state.projectIds.filter((item) => item !== id)],
+      };
+    }
+    case "delete-project": {
+      const projectsById = new Map(state.projectsById);
+      projectsById.delete(action.id);
+      const drafts = { ...state.drafts };
+      for (const key of Object.keys(drafts)) {
+        if (key.startsWith(action.id + "/")) delete drafts[key];
+      }
+      return {
+        ...state,
+        activeProject: state.activeProject === action.id ? null : state.activeProject,
+        projectIds: state.projectIds.filter((id) => id !== action.id),
+        projectsById,
+        drafts,
       };
     }
     case "open": {

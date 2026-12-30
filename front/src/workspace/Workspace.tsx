@@ -1,6 +1,7 @@
 import { Activity, ChevronRight, ClipboardList, Folder } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { ConfirmDialog, Dialog } from "../components/Dialog";
 import { Shell, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
 import { systemResources } from "../library/systemResources";
@@ -9,7 +10,7 @@ import { TaskPage } from "../tasks/TaskPage";
 import { localId, snapshot, type Draft, type FileSelection, type ProjectSummary, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
-import { getProject, listProjects } from "./projects";
+import { deleteProject, getProject, listProjects } from "./projects";
 import { RenameProjectDialog, Sidebar, SearchDialog, type Navigate } from "./Sidebar";
 import { activeProject, draftKey, initialState, listedProjects, workspaceReducer } from "./workspaceState";
 import "./workspace.css";
@@ -18,8 +19,8 @@ const emptyDraft: Draft = { text: "", attachments: [] };
 const panelIcons = { manifest: ClipboardList, files: Folder, tasks: Activity };
 type WorkspaceDialog =
   | { type: "create"; gem?: FileSelection }
-  | { type: "rename"; project: ProjectSummary }
-  | { type: "search" | Panel };
+  | { type: "rename" | "delete"; project: ProjectSummary }
+  | { type: "search" | "deleted" | Panel };
 
 export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
@@ -109,6 +110,20 @@ export function Workspace(account: Account) {
     });
   }
 
+  async function confirmDelete(id: string, signal: AbortSignal) {
+    await deleteProject(apiFetch, id, signal);
+    if (signal.aborted) return;
+    dispatch({ type: "delete-project", id });
+    setExpanded((old) => {
+      const next = new Set(old);
+      next.delete(id);
+      return next;
+    });
+    setDialog({ type: "deleted" });
+    // 重查尚未返回的分页，避免旧列表把已删除项目加回来。
+    if (list.loading || (projects.length === 1 && list.cursor)) void loadProjects(list.cursor);
+  }
+
   const home = (
     <div className="glade">
       <Shell account={account}
@@ -117,6 +132,7 @@ export function Workspace(account: Account) {
             loading={list.loading} error={list.error} hasMore={!!list.cursor} onLoad={() => void loadProjects(list.cursor)}
             onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
             onRename={(target) => setDialog({ type: "rename", project: target })}
+            onDelete={(target) => { hide(); setDialog({ type: "delete", project: target }); }}
             onSearch={() => { hide(); setDialog({ type: "search" }); }}
             onTasks={() => { hide(); void goTo("/tasks"); }}
             onCreate={() => { hide(); create(); }} onLibrary={() => { hide(); openLibrary(); }} />
@@ -165,6 +181,17 @@ export function Workspace(account: Account) {
             // 仅在旧列表请求尚未结束时重新加载该页，防止旧名称覆盖改名结果。
             if (list.loading) void loadProjects(list.cursor);
           }} />
+      ) : dialog?.type === "delete" ? (
+        <ConfirmDialog title="删除项目" confirmLabel="确认删除" pendingLabel="删除中…" onClose={close}
+          onConfirm={(signal) => confirmDelete(dialog.project.id, signal)}>
+          <p className="ws-hint">确定删除「{dialog.project.name}」吗？删除后无法恢复，项目中排队和运行中的任务将被取消。</p>
+        </ConfirmDialog>
+      ) : dialog?.type === "deleted" ? (
+        <Dialog title="删除成功" onClose={close}>
+          <footer className="ws-actions">
+            <button type="button" className="ws-primary" data-autofocus onClick={close}>确定</button>
+          </footer>
+        </Dialog>
       ) : dialog?.type === "search" ? (
         <SearchDialog projects={projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (

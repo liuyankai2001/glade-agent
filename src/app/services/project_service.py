@@ -4,7 +4,7 @@ from typing import Self
 
 from fastapi import UploadFile
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import and_, or_, select, tuple_
+from sqlalchemy import and_, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -12,10 +12,11 @@ from src.app.erros.resource_erros import (
     ResourceChangedError,
     ResourceNotFoundError,
 )
-from src.app.models.enums import ResourceCategory, ResourceSource
+from src.app.models.enums import ResourceCategory, ResourceSource, TaskStatus
 from src.app.models.files import File
 from src.app.models.projects import Project
 from src.app.models.resources import Resource
+from src.app.models.tasks import Task
 from src.app.schemas import (
     ChangeProjectFileRequest,
     CreateProjectRequest,
@@ -25,7 +26,7 @@ from src.app.schemas import (
     ProjectListData,
     ProjectSummary,
 )
-from src.common.utils.common_utils import upload_file
+from src.common.utils.common_utils import get_utcnow, upload_file
 
 
 class InvalidProjectCursor(ValueError):
@@ -330,6 +331,44 @@ class ProjectService:
             # 两个字段的值都未变化时，ORM 不会发出 UPDATE，updated_at 保持原值。
             await self._session.flush()
             return await self._get_project_detail(owner_id, project_id)
+
+    async def delete_project(
+        self,
+        owner_id: int,
+        project_id: int,
+    ) -> bool:
+        """逻辑删除当前用户的项目，并取消项目中未完成的任务。"""
+
+        async with self._session.begin():
+            stmt = (
+                update(Project)
+                .where(
+                    Project.id == project_id,
+                    Project.owner_id == owner_id,
+                    Project.is_deleted.is_(False),
+                )
+                .values(is_deleted=True)
+                .returning(Project.id)
+            )
+            deleted_id = await self._session.scalar(stmt)
+            if deleted_id is None:
+                return False
+
+            stmt = (
+                update(Task)
+                .where(
+                    Task.owner_id == owner_id,
+                    Task.project_id == project_id,
+                    Task.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING]),
+                )
+                .values(
+                    status=TaskStatus.CANCELLED.value,
+                    finished_at=get_utcnow(),
+                )
+            )
+            await self._session.execute(stmt)
+
+        return True
 
     async def _resolve_project_file(
         self,
