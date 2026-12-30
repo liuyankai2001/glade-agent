@@ -17,8 +17,10 @@ from src.app.models.files import File
 from src.app.models.projects import Project
 from src.app.models.resources import Resource
 from src.app.schemas import (
+    ChangeProjectFileRequest,
     CreateProjectRequest,
     ProjectDetail,
+    ProjectFileSlot,
     ProjectFileSummary,
     ProjectListData,
     ProjectSummary,
@@ -139,6 +141,16 @@ class ProjectService:
     ) -> ProjectDetail | None:
         """查询当前用户未删除的项目及其文件摘要。"""
 
+        async with self._session.begin():
+            return await self._get_project_detail(owner_id, project_id)
+
+    async def _get_project_detail(
+        self,
+        owner_id: int,
+        project_id: int,
+    ) -> ProjectDetail | None:
+        """在调用方的事务中读取项目详情。"""
+
         # 显示名取自项目快照，原始文件名和大小取自各自的文件记录。
         gem_file = aliased(File)
         medium_file = aliased(File)
@@ -166,9 +178,8 @@ class ProjectService:
             )
         )
 
-        async with self._session.begin():
-            result = await self._session.execute(stmt)
-            row = result.one_or_none()
+        result = await self._session.execute(stmt)
+        row = result.one_or_none()
 
         if row is None:
             return None
@@ -278,6 +289,47 @@ class ProjectService:
                 created_at=project.created_at,
                 updated_at=project.updated_at,
             )
+
+    async def change_project_file(
+        self,
+        owner_id: int,
+        project_id: int,
+        slot: ProjectFileSlot,
+        request: ChangeProjectFileRequest,
+    ) -> ProjectDetail | None:
+        """更换项目中的一份资料，返回更新后的完整项目详情。"""
+
+        stmt = (
+            select(Project)
+            .where(
+                Project.id == project_id,
+                Project.owner_id == owner_id,
+                Project.is_deleted.is_(False),
+            )
+            .with_for_update()
+        )
+
+        async with self._session.begin():
+            project = await self._session.scalar(stmt)
+            if project is None:
+                return None
+
+            file_id, name = await self._resolve_project_file(
+                owner_id=owner_id,
+                category=ResourceCategory(slot),
+                resource_id=request.resource_id,
+                file_id=request.file_id,
+                upload=request.file,
+            )
+
+            if slot == "gem":
+                project.gem_file_id, project.gem_name = file_id, name
+            else:
+                project.medium_file_id, project.medium_name = file_id, name
+
+            # 两个字段的值都未变化时，ORM 不会发出 UPDATE，updated_at 保持原值。
+            await self._session.flush()
+            return await self._get_project_detail(owner_id, project_id)
 
     async def _resolve_project_file(
         self,

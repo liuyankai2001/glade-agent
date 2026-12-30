@@ -1,5 +1,5 @@
 import type { AuthClient } from "../authClient";
-import type { ProjectDetail, ProjectFiles, ProjectFileSummary, ProjectSummary } from "../types/workspace";
+import type { FileSelection, ProjectDetail, ProjectFiles, ProjectFileSummary, ProjectSlot, ProjectSummary } from "../types/workspace";
 
 type ApiFetch = AuthClient["apiFetch"];
 type ProjectFileResponse = { file_id: number; name: string; filename: string; size_bytes: number };
@@ -9,6 +9,9 @@ const invalidList = "项目列表响应异常，请重试。";
 const invalidDetail = "项目详情响应异常，请重试。";
 const invalidRename = "未能确认项目名称，请刷新列表查看。";
 const unconfirmed = "未能确认项目是否已创建，请先查看项目列表，避免重复创建。";
+const operations = {
+  create: "创建项目", list: "加载项目列表", detail: "加载项目详情", rename: "修改项目名称", changeFile: "更换项目资料",
+};
 
 function readSummary(row: Record<string, unknown>, error: string): ProjectSummary {
   if (!row || typeof row.id !== "string" || !row.id || typeof row.name !== "string"
@@ -18,10 +21,10 @@ function readSummary(row: Record<string, unknown>, error: string): ProjectSummar
   return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
-async function request(apiFetch: ApiFetch, path: string, init: RequestInit, action: "create" | "list" | "detail" | "rename") {
+async function request(apiFetch: ApiFetch, path: string, init: RequestInit, action: keyof typeof operations) {
   const creating = action === "create";
   const expected = creating ? 201 : 200;
-  const operation = action === "rename" ? "修改项目名称" : action === "detail" ? "加载项目详情" : "加载项目列表";
+  const operation = operations[action];
   let response: Response;
   try {
     response = await apiFetch(path, init);
@@ -38,6 +41,7 @@ async function request(apiFetch: ApiFetch, path: string, init: RequestInit, acti
   const message = result?.message ?? result?.detail;
   if (typeof message === "string" && message.trim()) throw new Error(message);
   if (action === "rename" && response.status === 422) throw new Error("项目名称应为 1 至 40 个字符。");
+  if (action === "changeFile" && response.status === 422) throw new Error("请检查文件及其来源后重新选择。");
   throw new Error(creating ? "请检查项目名称、GEM 模型和培养基后重试。" : operation + "失败，请重试。");
 }
 
@@ -66,11 +70,15 @@ function readProjectFile(file: ProjectFileResponse): ProjectFileSummary {
   };
 }
 
-export async function getProject(apiFetch: ApiFetch, id: string, signal?: AbortSignal): Promise<ProjectDetail> {
-  const data = await request(apiFetch, "/api/projects/" + encodeURIComponent(id), { method: "GET", signal }, "detail");
+function readDetail(id: string, data: Record<string, unknown> & Record<ProjectSlot, ProjectFileResponse>): ProjectDetail {
   const summary = readSummary(data, invalidDetail);
   if (summary.id !== id) throw new Error(invalidDetail);
   return { ...summary, files: { gem: readProjectFile(data.gem), medium: readProjectFile(data.medium) } };
+}
+
+export async function getProject(apiFetch: ApiFetch, id: string, signal?: AbortSignal): Promise<ProjectDetail> {
+  const data = await request(apiFetch, "/api/projects/" + encodeURIComponent(id), { method: "GET", signal }, "detail");
+  return readDetail(id, data);
 }
 
 export async function renameProject(
@@ -87,20 +95,32 @@ export async function renameProject(
   return summary;
 }
 
+function setFileFields(body: FormData, item: FileSelection, prefix = "") {
+  if ("file" in item) {
+    body.set(prefix + "file", item.file);
+  } else {
+    body.set(prefix + "resource_id", String(item.id));
+    body.set(prefix + "file_id", String(item.fileId));
+  }
+}
+
+export async function changeProjectFile(
+  apiFetch: ApiFetch, id: string, slot: ProjectSlot, item: FileSelection, signal?: AbortSignal,
+): Promise<ProjectDetail> {
+  const body = new FormData();
+  setFileFields(body, item);
+  const path = "/api/projects/" + encodeURIComponent(id) + "/files/" + slot;
+  const data = await request(apiFetch, path, { method: "PUT", body, signal }, "changeFile");
+  return readDetail(id, data);
+}
+
 export async function createProject(
   apiFetch: ApiFetch, name: string, files: ProjectFiles, signal?: AbortSignal,
 ): Promise<ProjectSummary> {
   const body = new FormData();
   if (name.trim()) body.set("name", name.trim());
-  for (const slot of ["gem", "medium"] as const) {
-    const item = files[slot];
-    if ("file" in item) {
-      body.set(slot + "_file", item.file);
-    } else {
-      body.set(slot + "_resource_id", String(item.id));
-      body.set(slot + "_file_id", String(item.fileId));
-    }
-  }
+  setFileFields(body, files.gem, "gem_");
+  setFileFields(body, files.medium, "medium_");
   const data = await request(apiFetch, "/api/projects", { method: "POST", body, signal }, "create");
   return readSummary(data, unconfirmed);
 }

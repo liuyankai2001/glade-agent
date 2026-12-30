@@ -168,8 +168,11 @@ export function Workspace(account: Account) {
       ) : dialog?.type === "search" ? (
         <SearchDialog projects={projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
-        <ProjectDrawer apiFetch={apiFetch} project={project} panel={dialog.type} fileStatus={fileStatus} onClose={close}
-          onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />
+        <ProjectDrawer key={project.id} apiFetch={apiFetch} project={project} panel={dialog.type} fileStatus={fileStatus}
+          onClose={close} onChanged={(detail) => {
+            dispatch({ type: "change-file", detail });
+            if (list.loading) void loadProjects(list.cursor);
+          }} />
       )}
     </div>
   );

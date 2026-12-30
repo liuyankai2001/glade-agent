@@ -8,9 +8,11 @@ from src.app.erros.resource_erros import (
 )
 from src.app.dependences import UserDep, SessionDep
 from src.app.schemas import (
+    ChangeProjectFileRequest,
     ListProjectsResponse,
     CreateProjectRequest,
     CreateProjectResponse,
+    ProjectFileSlot,
     RenameProjectRequest,
 )
 from src.app.services.project_service import (
@@ -158,5 +160,42 @@ async def rename_project(
     return {
         "status_code": 200,
         "message": "项目名称修改成功",
+        "data": project,
+    }
+
+
+@router.put("/{project_id}/files/{slot}")
+async def change_project_file(
+    user: UserDep,
+    session: SessionDep,
+    slot: ProjectFileSlot,
+    project_id: int = Path(gt=0, le=2**63 - 1),
+    payload: ChangeProjectFileRequest = Form(media_type="multipart/form-data"),
+):
+    """更换当前项目的 GEM 模型或培养基"""
+
+    project_service = ProjectService(session)
+    try:
+        project = await project_service.change_project_file(
+            owner_id=user.id,
+            project_id=project_id,
+            slot=slot,
+            request=payload,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ResourceChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValidationError:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="请检查项目文件及其来源") from exc
+
+    if project is None:
+        return _project_not_found()
+
+    return {
+        "status_code": 200,
+        "message": "项目资料更换成功",
         "data": project,
     }

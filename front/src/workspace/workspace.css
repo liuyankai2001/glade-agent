@@ -316,6 +316,12 @@
 .ws-file-row > :first-child { flex: 1; min-width: 110px; }
 .ws-file-row .ws-outline { font-size: 12px; gap: 6px; min-height: 33px; padding: 0 9px; }
 .ws-file-row .ws-outline svg { width: 15px; }
+.ws-file-comparison { margin: 16px 0; border: 1px solid var(--line); border-radius: 11px; }
+.ws-file-comparison > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); padding: 12px 14px; font-size: 14px; }
+.ws-file-comparison > div + div { border-top: 1px solid var(--line); }
+.ws-file-comparison dt { color: var(--muted); }
+.ws-file-comparison dd { overflow-wrap: anywhere; font-weight: 500; }
+.ws-file-comparison small { display: block; margin-top: 3px; font-weight: 400; }
 .ws-build-link { flex: 0 0 100%; flex-wrap: wrap; gap: 2px 6px; border-top: 1px solid var(--rule); padding-top: 8px; margin-bottom: -5px; font-size: 13px; color: var(--muted); }
 .glade .ws-build-link button { min-height: 27px; gap: 3px; color: var(--blue); font-weight: 500; }
 .glade .ws-build-link button:hover { text-decoration: underline; background: transparent; }

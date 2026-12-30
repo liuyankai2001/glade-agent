@@ -1,4 +1,4 @@
-import type { Attachment, Draft, Project, ProjectDetail, ProjectFiles, ProjectSlot, ProjectSummary, Resource } from "../types/workspace";
+import type { Draft, Project, ProjectDetail, ProjectFiles, ProjectSummary, Resource } from "../types/workspace";
 
 export type WorkspaceState = {
   activeProject: string | null;
@@ -18,11 +18,10 @@ export const initialState: WorkspaceState = {
 
 export type Action =
   | { type: "project-page"; items: ProjectSummary[]; append: boolean }
-  | { type: "project-detail"; detail: ProjectDetail }
+  | { type: "project-detail" | "change-file"; detail: ProjectDetail }
   | { type: "create"; project: ProjectSummary; files: ProjectFiles }
   | { type: "rename"; project: ProjectSummary }
   | { type: "open"; projectId: string; conversationId?: string | null }
-  | { type: "change-file"; slot: ProjectSlot; attachment: Attachment }
   | { type: "draft"; draft: Draft }
   | { type: "send"; id: string }
   | { type: "save-resource"; resource: Resource }
@@ -64,13 +63,19 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
       }
       return { ...state, projectIds: [...ids], projectsById };
     }
-    case "project-detail": {
+    case "project-detail":
+    case "change-file": {
       const project = activeProject(state);
       if (project?.id !== action.detail.id) return state;
-      // 详情请求可能比重命名先发后到，仍可使用它返回的文件。
-      const data = Date.parse(action.detail.updatedAt) < Date.parse(project.updatedAt)
-        ? { files: action.detail.files } : action.detail;
-      return updateProject(state, { ...project, ...data, detailLoaded: true });
+      const timeChange = Date.parse(action.detail.updatedAt) - Date.parse(project.updatedAt);
+      // 迟到的详情只能补齐尚未加载的文件，不能覆盖已经保存的资料。
+      if (timeChange < 0 && project.detailLoaded) return state;
+      const data = timeChange < 0 ? { files: action.detail.files } : action.detail;
+      const next = updateProject(state, { ...project, ...data, detailLoaded: true });
+      if (action.type === "change-file" && timeChange > 0) {
+        next.projectIds = [project.id, ...state.projectIds.filter((id) => id !== project.id)];
+      }
+      return next;
     }
     case "create": {
       // 创建接口只返回摘要，本地选择还没有服务端分配的文件 ID。
@@ -111,12 +116,6 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
 
   const project = activeProject(state);
   if (!project) return state;
-  if (action.type === "change-file") {
-    if (!project.files) return state;
-    return updateProject(state, {
-      ...project, files: { ...project.files, [action.slot]: action.attachment },
-    });
-  }
   const key = draftKey(project);
   if (action.type === "draft") return { ...state, drafts: { ...state.drafts, [key]: action.draft } };
   const draft = state.drafts[key];

@@ -2,15 +2,15 @@ import { Activity, ArrowUpRight, Box, Check, ClipboardList, FlaskConical, Info, 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { AuthClient } from "../authClient";
-import { Dialog } from "../components/Dialog";
+import { ConfirmDialog, Dialog } from "../components/Dialog";
 import { LocalFile, ResourceChoices } from "../components/Files";
 import { GemBuildDialog } from "../library/GemBuildDialog";
 import { TaskDrawer } from "../tasks/TaskPage";
 import {
   attachmentFilename, categories, formatSize, projectSlots, snapshot,
-  type Attachment, type FileSelection, type Project, type ProjectFiles, type ProjectSlot, type ProjectSummary,
+  type Attachment, type FileSelection, type Project, type ProjectDetail, type ProjectFiles, type ProjectSlot, type ProjectSummary,
 } from "../types/workspace";
-import { createProject } from "./projects";
+import { changeProjectFile, createProject } from "./projects";
 
 const defaultName = "默认项目名称";
 
@@ -175,16 +175,33 @@ export function NewProjectDialog({ apiFetch, initialGem, onCreate, onClose }: {
 export const panels = { manifest: "设计清单", files: "项目资料", tasks: "任务记录" };
 export type Panel = keyof typeof panels;
 
-export function ProjectDrawer({ apiFetch, project, panel, fileStatus, onChange, onClose }: {
+function FileComparisonRow({ label, item }: { label: string; item: Attachment }) {
+  const filename = attachmentFilename(item);
+  const size = "file" in item ? item.file.size : item.sizeBytes;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {item.name}
+        <small>{filename !== item.name && filename + " · "}{formatSize(size)}</small>
+      </dd>
+    </div>
+  );
+}
+
+export function ProjectDrawer({ apiFetch, project, panel, fileStatus, onChanged, onClose }: {
   apiFetch: AuthClient["apiFetch"];
   project: Project;
   panel: Panel;
   fileStatus: ReactNode;
-  onChange: FileFieldsProps["onChange"];
+  onChanged: (detail: ProjectDetail) => void;
   onClose: () => void;
 }) {
   const [building, setBuilding] = useState(false);
   const [taskId, setTaskId] = useState("");
+  const [selection, setSelection] = useState<{ slot: ProjectSlot; item: FileSelection }>();
+  const [notice, setNotice] = useState("");
+
   if (building) {
     return <GemBuildDialog apiFetch={apiFetch} projectName={project.name}
       onSubmitted={setTaskId} onClose={() => setBuilding(false)} />;
@@ -198,8 +215,27 @@ export function ProjectDrawer({ apiFetch, project, panel, fileStatus, onChange, 
           <h3>项目文件</h3>
           {fileStatus ?? (project.files && (
             <>
-              <p className="ws-hint">更换仅在当前页面生效，不会修改已保存的项目资料。</p>
-              <FileFields files={project.files} apiFetch={apiFetch} onChange={onChange} onBuild={() => setBuilding(true)} />
+              <p className="ws-hint" role="status">{notice || "项目内所有会话共用这两份资料。"}</p>
+              <FileFields files={project.files} apiFetch={apiFetch} onBuild={() => setBuilding(true)}
+                onChange={(slot, item) => { setNotice(""); setSelection({ slot, item }); }} />
+              {selection && (
+                <ConfirmDialog title={`更换${categories[selection.slot]}？`} confirmLabel="确认更换" pendingLabel="更换中…"
+                  onClose={() => setSelection(undefined)}
+                  onConfirm={async (signal) => {
+                    const { slot, item } = selection;
+                    const detail = await changeProjectFile(apiFetch, project.id, slot, item, signal);
+                    if (signal.aborted) return;
+                    onChanged(detail);
+                    setSelection(undefined);
+                    setNotice(`${categories[slot]}已保存，项目内所有会话共用这两份资料。`);
+                  }}>
+                  <p className="ws-hint">更换后，「{project.name}」内的所有会话将使用新资料。已提交的任务和已发送的消息不受影响。</p>
+                  <dl className="ws-file-comparison">
+                    <FileComparisonRow label="当前" item={project.files[selection.slot]} />
+                    <FileComparisonRow label="更换为" item={selection.item} />
+                  </dl>
+                </ConfirmDialog>
+              )}
             </>
           ))}
           {taskId && <SubmittedTask id={taskId} apiFetch={apiFetch} />}

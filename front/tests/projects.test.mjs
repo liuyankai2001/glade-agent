@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAuthClient } from "../src/authClient.ts";
-import { createProject, getProject, listProjects, renameProject } from "../src/workspace/projects.ts";
+import { changeProjectFile, createProject, getProject, listProjects, renameProject } from "../src/workspace/projects.ts";
 
 const row = {
   id: "9007199254740993", name: "默认项目名称",
@@ -16,6 +16,66 @@ const detail = {
   gem: { file_id: 101, name: "模型", filename: "a.json", size_bytes: 1011 },
   medium: { file_id: 102, name: "培养基", filename: "b.json", size_bytes: 520 },
 };
+
+test("更换个人模型或系统培养基时仅发送两个 ID，使用 PUT 返回的完整详情", async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    sent.push(new Request(new URL(path, "https://example.test"), init));
+    return ok(detail);
+  });
+  const { apiFetch } = createAuthClient("test-token", assert.fail);
+  for (const [slot, item] of [["gem", gem], ["medium", medium]]) {
+    const result = await changeProjectFile(apiFetch, row.id, slot, item);
+    const request = sent.at(-1);
+    assert.equal(request.method, "PUT");
+    assert.equal(request.url, "https://example.test/api/projects/" + row.id + "/files/" + slot);
+    assert.equal(request.headers.get("Authorization"), "Bearer test-token");
+    assert.match(request.headers.get("Content-Type"), /^multipart\/form-data; boundary=/);
+    assert.deepEqual(Object.fromEntries(await request.formData()), {
+      resource_id: String(item.id), file_id: String(item.fileId),
+    });
+    assert.deepEqual(result, await getProject(async () => ok(detail), row.id));
+  }
+  assert.equal(sent.length, 2);
+});
+
+test("更换本地文件仅发送 file 字段，保存后使用服务端分配的文件 ID", async () => {
+  for (const slot of ["gem", "medium"]) {
+    const picked = local("新文件.json");
+    let sent;
+    const result = await changeProjectFile(async (path, init) => {
+      sent = { path, body: init.body };
+      return ok({ ...detail, [slot]: { ...detail[slot], file_id: 404, filename: picked.name } });
+    }, row.id, slot, picked);
+    assert.equal(sent.path, "/api/projects/" + row.id + "/files/" + slot);
+    assert.deepEqual([...sent.body.keys()], ["file"]);
+    assert.equal(sent.body.get("file"), picked.file);
+    assert.equal(result.files[slot].fileId, 404);
+    assert.equal(result.files[slot].filename, picked.name);
+  }
+});
+
+test("更换失败、响应不完整或请求已取消时不能更新项目资料", async () => {
+  const send = (fetch, signal) => changeProjectFile(fetch, row.id, "gem", gem, signal);
+  for (const [status, data, reason] of [
+    [404, { message: "项目不存在或无权访问" }, /无权访问/],
+    [409, { detail: "资料已更换，请重新选择" }, /重新选择/],
+    [413, {}, /过大/],
+    [422, { detail: [] }, /文件及其来源/],
+    [500, {}, /更换项目资料失败/],
+  ]) {
+    await assert.rejects(send(async () => Response.json(data, { status })), reason);
+  }
+  await assert.rejects(send(async () => ok({ ...detail, id: "other" })), /响应异常/);
+  await assert.rejects(send(async () => ok({ ...detail, gem: null })), /响应异常/);
+  await assert.rejects(send(async () => { throw new TypeError("offline"); }), /无法更换项目资料/);
+  const controller = new AbortController();
+  await assert.rejects(send(async (_, init) => {
+    assert.equal(init.signal, controller.signal);
+    controller.abort();
+    return ok(detail);
+  }, controller.signal), { name: "AbortError" });
+});
 
 test("重命名按项目 ID 发送 PATCH，只提交去掉首尾空白的名称，使用服务端摘要", async (t) => {
   let request;

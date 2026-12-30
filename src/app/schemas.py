@@ -281,3 +281,14 @@ class RenameProjectRequest(
     """修改项目名称请求"""
 
     name: str = Field(min_length=1, max_length=40)
+
+
+ProjectFileSlot = Literal["gem", "medium"]
+
+
+class ChangeProjectFileRequest(BaseModel, extra="forbid"):
+    """更换项目中的一份资料"""
+
+    resource_id: int | None = Field(default=None, gt=0, le=2147483647)
+    file_id: int | None = Field(default=None, gt=0, le=2147483647)
+    file: UploadFile | None = None
