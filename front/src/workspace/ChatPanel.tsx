@@ -68,6 +68,7 @@ export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: 
 }) {
   const [source, setSource] = useState<"library" | "project" | null>(null);
   const local = useRef<HTMLInputElement>(null);
+  const files = project.files;
   const text = useRef<HTMLTextAreaElement>(null);
   const ready = !!draft.text.trim() || draft.attachments.length > 0;
   useLayoutEffect(() => {
@@ -119,7 +120,8 @@ export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: 
             event.target.value = "";
           }} />
           <Menu label="添加附件" trigger={<Plus />} className="ws-attach">
-            <button onClick={() => setSource("project")}><Folder />引用项目资料</button>
+            <button disabled={!files} title={files ? undefined : "暂时无法读取已保存的项目资料"}
+              onClick={() => setSource("project")}><Folder />引用项目资料</button>
             <button onClick={() => setSource("library")}><Library />从资料库选择</button>
             <button onClick={() => local.current?.click()}><Paperclip />本地附件</button>
           </Menu>
@@ -131,7 +133,7 @@ export function ChatPanel({ project, libraries, chat, draft, onDraft, onSend }: 
           {source === "library" ? (
             <LibraryChoices libraries={libraries} onChoose={(item) => attach([item])} />
           ) : (
-            <FileChoices items={projectSlots.map((slot) => project.files[slot])} onChoose={(item) => attach([item])} />
+            files && <FileChoices items={projectSlots.map((slot) => files[slot])} onChoose={(item) => attach([item])} />
           )}
         </Dialog>
       )}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeProject, draftKey, initialState, workspaceReducer } from "../src/workspace/workspaceState.ts";
+import { activeProject, draftKey, initialState, listedProjects, workspaceReducer } from "../src/workspace/workspaceState.ts";
 import {
   acceptsText, categories, categoryPath, gemBuildFields, libraryItems, personalCopy, resourceOrigin,
   snapshot, updateBuildFiles,
@@ -11,9 +11,13 @@ function attachment(name, content = name) {
   return { name, file: new File([content], name) };
 }
 
+function summary(id, name = "同名项目") {
+  return { id, name, createdAt: "2026-12-29T01:00:00Z", updatedAt: "2026-12-29T01:00:00Z" };
+}
+
 function create(id, source = attachment("first.txt")) {
   return {
-    type: "create", id, name: "同名项目",
+    type: "create", project: summary(id),
     files: { gem: snapshot(source), medium: attachment("second.txt") },
   };
 }
@@ -35,7 +39,7 @@ test("空白工作区没有示例记录，新建会话在首条有效消息后�
   assert.equal(chat.title, "为周会做准备");
   assert.equal(chat.messages[0].text, "为周会做准备\n下一行");
   assert.deepEqual(next.drafts, {});
-  assert.equal(initialState.projects.length, 0);
+  assert.equal(listedProjects(initialState).length, 0);
   assert.equal(initialState.resources.length, 0);
 });
 
@@ -83,7 +87,7 @@ test("替换和删除资料不影响项目副本，也不误删同名记录", as
   const updated = workspaceReducer(state, { type: "change-file", slot: "gem", attachment: attachment("second-copy.txt") });
   assert.equal(activeProject(updated).files.gem.name, "second-copy.txt");
   assert.equal(activeProject(updated).files.medium, activeProject(state).files.medium);
-  assert.equal(updated.projects.find((p) => p.id === "a").files.gem.name, "original.txt");
+  assert.equal(listedProjects(updated).find((p) => p.id === "a").files.gem.name, "original.txt");
 });
 
 function systemItem(id, category) {
@@ -221,7 +225,7 @@ test("新建项目直接引用个人模型和系统培养基，换成本地文�
     ...gem, id: 22, fileId: 102, source: "system", category: "medium", name: "系统培养基", filename: "medium.json",
   };
   const state = reduce({
-    type: "create", id: "a", name: "测试项目", files: { gem: snapshot(gem), medium: snapshot(medium) },
+    type: "create", project: summary("a", "测试项目"), files: { gem: snapshot(gem), medium: snapshot(medium) },
   });
   const project = activeProject(state);
   assert.deepEqual(project.files, { gem, medium });
@@ -232,6 +236,30 @@ test("新建项目直接引用个人模型和系统培养基，换成本地文�
   assert.equal(await activeProject(changed).files.gem.file.text(), "local.json");
   assert.deepEqual(activeProject(changed).files.medium, medium);
   assert.deepEqual(changed.drafts[draftKey(project)].attachments, [gem]);
+});
+
+test("按服务端顺序加载项目，翻页按 ID 去重，同名项目可以分别打开", () => {
+  const state = reduce(
+    { type: "project-page", items: [summary("3"), summary("2")], append: false },
+    { type: "project-page", items: [summary("2"), summary("1")], append: true },
+    { type: "open", projectId: "2" },
+  );
+  assert.deepEqual(listedProjects(state).map((p) => p.id), ["3", "2", "1"]);
+  assert.equal(activeProject(state).files, null);
+  assert.equal(activeProject(state).id, "2");
+});
+
+test("创建后刷新第一页保留文件，不会丢失其他页的会话和草稿", () => {
+  const state = reduce(
+    create("1"), draft("原会话"), { type: "send", id: "m" }, draft("未发送"),
+    create("2"), { type: "project-page", items: [summary("2")], append: false },
+  );
+  assert.deepEqual(listedProjects(state).map((p) => p.id), ["2"]);
+  assert.equal(activeProject(state).files.gem.name, "first.txt");
+  const paged = workspaceReducer(state, { type: "project-page", items: [summary("1")], append: true });
+  const opened = workspaceReducer(paged, { type: "open", projectId: "1" });
+  assert.equal(activeProject(opened).conversations[0].title, "原会话");
+  assert.equal(opened.drafts[draftKey(activeProject(opened))].text, "未发送");
 });
 
 test("同一系统资料可重复复制，个人副本改名、替换和删除都不改变原件", async () => {

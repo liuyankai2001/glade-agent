@@ -1,5 +1,5 @@
 import { Activity, ChevronRight, ClipboardList, Folder } from "lucide-react";
-import { useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Shell, type Account } from "../components/Shell";
 import { LibraryPage } from "../library/LibraryPage";
@@ -9,8 +9,9 @@ import { TaskPage } from "../tasks/TaskPage";
 import { localId, snapshot, type Attachment, type Draft, type ResourceLibraries } from "../types/workspace";
 import { ChatPanel, Welcome } from "./ChatPanel";
 import { NewProjectDialog, panels, ProjectDrawer, type Panel } from "./ProjectFiles";
+import { listProjects } from "./projects";
 import { Sidebar, SearchDialog, type Navigate } from "./Sidebar";
-import { activeProject, draftKey, initialState, workspaceReducer } from "./workspaceState";
+import { activeProject, draftKey, initialState, listedProjects, workspaceReducer } from "./workspaceState";
 import "./workspace.css";
 
 const emptyDraft: Draft = { text: "", attachments: [] };
@@ -19,6 +20,36 @@ type WorkspaceDialog = { type: "create"; gem?: Attachment } | { type: "search" |
 
 export function Workspace(account: Account) {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
+  const projects = listedProjects(state);
+  const listRequest = useRef<AbortController | null>(null);
+  const [list, setList] = useState({ loading: true, error: "", cursor: null as string | null });
+  const { apiFetch } = account;
+
+  const loadProjects = useCallback(async (cursor: string | null) => {
+    // 创建成功后刷新第一页，忽略之前还没返回的分页请求。
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    setList({ loading: true, error: "", cursor });
+    try {
+      const page = await listProjects(apiFetch, cursor, controller.signal);
+      if (controller.signal.aborted) return;
+      dispatch({ type: "project-page", items: page.items, append: cursor !== null });
+      setList({ loading: false, error: "", cursor: page.nextCursor });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setList({ loading: false, error: error instanceof Error ? error.message : "加载项目失败", cursor });
+    }
+  }, [apiFetch]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadProjects(null), 0);
+    return () => {
+      window.clearTimeout(timer);
+      listRequest.current?.abort();
+    };
+  }, [loadProjects]);
+
   const libraries: ResourceLibraries = { personal: state.resources, system: systemResources };
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const goTo = useNavigate();
@@ -45,14 +76,12 @@ export function Workspace(account: Account) {
     });
   }
 
-  let number = state.projects.length + 1;
-  while (state.projects.some((item) => item.name === "项目 " + number)) number++;
-
   const home = (
     <div className="glade">
       <Shell account={account}
         navigation={(hide) => (
-          <Sidebar projects={state.projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
+          <Sidebar projects={projects} current={state.activeProject} expanded={expanded} onToggle={toggle}
+            loading={list.loading} error={list.error} hasMore={!!list.cursor} onLoad={() => void loadProjects(list.cursor)}
             onNavigate={(id, chatId) => { hide(); navigate(id, chatId); }}
             onSearch={() => { hide(); setDialog({ type: "search" }); }}
             onTasks={() => { hide(); void goTo("/tasks"); }}
@@ -86,15 +115,15 @@ export function Workspace(account: Account) {
         )}
       </Shell>
       {dialog?.type === "create" ? (
-        <NewProjectDialog apiFetch={account.apiFetch} defaultName={"项目 " + number} initialGem={dialog.gem} onClose={close}
-          onCreate={(name, files) => {
-            const id = localId();
-            dispatch({ type: "create", id, name, files });
-            setExpanded(new Set([id]));
+        <NewProjectDialog apiFetch={apiFetch} initialGem={dialog.gem} onClose={close}
+          onCreate={(project, files) => {
+            dispatch({ type: "create", project, files });
+            setExpanded(new Set([project.id]));
             close();
+            void loadProjects(null);
           }} />
       ) : dialog?.type === "search" ? (
-        <SearchDialog projects={state.projects} onNavigate={navigate} onClose={close} />
+        <SearchDialog projects={projects} onNavigate={navigate} onClose={close} />
       ) : project && dialog && (
         <ProjectDrawer apiFetch={account.apiFetch} project={project} panel={dialog.type} onClose={close}
           onChange={(slot, attachment) => dispatch({ type: "change-file", slot, attachment })} />

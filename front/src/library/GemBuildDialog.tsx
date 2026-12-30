@@ -137,7 +137,7 @@ export function GemBuildDialog({ apiFetch, defaultName, projectName, onSubmitted
         </div>
         <div className="ws-row gem-save"><FolderOpen /><span>保存位置</span>我的资料库<ChevronRight />GEM 模型</div>
         <p className="ws-row ws-hint gem-hint">
-          <Info />{projectName ? "项目暂存于本页，本次任务将独立提交到你的账号。" : "提交时仅上传本地文件，资料库文件直接引用。"}
+          <Info />{projectName ? "本次任务将独立提交到你的账号，构建完成后可从资料库选择模型。" : "提交时仅上传本地文件，资料库文件直接引用。"}
         </p>
         {submitError && <p role="alert" className="ws-error">{submitError}</p>}
         <footer className="ws-actions">

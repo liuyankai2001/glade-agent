@@ -1,7 +1,6 @@
 import asyncio
 from mimetypes import guess_type
 from pathlib import PureWindowsPath
-from typing import Annotated, Literal
 
 from fastapi import UploadFile
 from minio.error import MinioException
@@ -13,32 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.app.models.enums import ResourceCategory, ResourceSource
 from src.app.models.files import File
 from src.app.models.resources import Resource
+from src.app.schemas import FileRef, ResourceRef
 from src.common.utils.common_utils import calculate_file_sha256
 from src.gateways.minio_gateway import MinioGateway
 
 from .SubmissionError import SubmissionError
-
-
-class ResourceRef(BaseModel, extra="forbid"):
-    """资料库文件引用"""
-
-    kind: Literal["resource"]
-    resource_id: int = Field(gt=0, le=2147483647)
-    file_id: int = Field(gt=0, le=2147483647)
-
-
-class LocalRef(BaseModel, extra="forbid"):
-    """本地上传文件引用"""
-
-    kind: Literal["local"]
-    file_index: int = Field(ge=0, strict=True)
-
-
-# 一个文件可以来自资料库，也可以来自本地
-FileRef = Annotated[
-    ResourceRef | LocalRef,
-    Field(discriminator="kind"),
-]
 
 
 class GemBuildSubmission(

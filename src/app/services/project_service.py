@@ -1,12 +1,26 @@
 from base64 import b64decode, urlsafe_b64encode
+from pathlib import PureWindowsPath
 from typing import Self
 
+from fastapi import UploadFile
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.app.erros.resource_erros import (
+    ResourceChangedError,
+    ResourceNotFoundError,
+)
+from src.app.models.enums import ResourceCategory, ResourceSource
+from src.app.models.files import File
 from src.app.models.projects import Project
-from src.app.schemas import ProjectListData, ProjectSummary
+from src.app.models.resources import Resource
+from src.app.schemas import (
+    CreateProjectRequest,
+    ProjectListData,
+    ProjectSummary,
+)
+from src.common.utils.common_utils import upload_file
 
 
 class InvalidProjectCursor(ValueError):
@@ -114,3 +128,130 @@ class ProjectService:
             items=items,
             next_cursor=next_cursor,
         )
+
+
+    async def create_project(
+        self,
+        owner_id: int,
+        request: CreateProjectRequest,
+    ) -> ProjectSummary:
+        """创建项目"""
+
+        async with self._session.begin():
+
+            # 1. 获取 GEM 模型
+            gem_id, gem_name = await self._resolve_project_file(
+                owner_id=owner_id,
+                category=ResourceCategory.GEM,
+                resource_id=request.gem_resource_id,
+                file_id=request.gem_file_id,
+                upload=request.gem_file,
+            )
+
+            # 2. 获取培养基
+            medium_id, medium_name = await self._resolve_project_file(
+                owner_id=owner_id,
+                category=ResourceCategory.MEDIUM,
+                resource_id=request.medium_resource_id,
+                file_id=request.medium_file_id,
+                upload=request.medium_file,
+            )
+
+            # 3. 创建项目对象
+            project = Project(
+                owner_id=owner_id,
+                name=request.name or "默认项目名称",
+                gem_file_id=gem_id,
+                gem_name=gem_name,
+                medium_file_id=medium_id,
+                medium_name=medium_name,
+            )
+
+            # 4. 写入数据库
+            self._session.add(project)
+            await self._session.flush()
+
+            # 5. 组装项目摘要
+            summary = ProjectSummary(
+                id=str(project.id),
+                name=project.name,
+                created_at=project.created_at,
+                updated_at=project.updated_at,
+            )
+
+        # 6. 返回项目摘要
+        return summary
+
+    async def _resolve_project_file(
+        self,
+        owner_id: int,
+        category: ResourceCategory,
+        resource_id: int | None,
+        file_id: int | None,
+        upload: UploadFile | None,
+    ) -> tuple[int, str]:
+        """获取项目文件 ID 和显示名称"""
+
+        # 1. 处理本地上传文件
+        if upload is not None:
+
+            if resource_id is not None or file_id is not None:
+                raise ValueError("同一项不能同时上传文件和选择资料库文件")
+
+            new_id = await upload_file(
+                self._session,
+                upload,
+            )
+
+            filename = PureWindowsPath(upload.filename or "").name
+
+            return new_id, filename
+
+        # 2. 检查资料库文件参数
+        if resource_id is None or file_id is None:
+            raise ValueError("请选择完整的资料库文件或上传本地文件")
+
+        # 3. 查询用户有权访问的资料
+        stmt = (
+            select(
+                Resource.file_id,
+                Resource.category,
+                Resource.name,
+                File.filename,
+            )
+            .join(File, Resource.file_id == File.id)
+            .where(
+                Resource.id == resource_id,
+
+                or_(
+                    Resource.source == ResourceSource.SYSTEM,
+
+                    and_(
+                        Resource.source == ResourceSource.PERSONAL,
+                        Resource.owner_id == owner_id,
+                    ),
+                ),
+
+                File.storage_type == "minio",
+                File.object_key != "",
+            )
+        )
+
+        # 4. 执行查询
+        result = await self._session.execute(stmt)
+        row = result.one_or_none()
+
+        # 5. 检查查询结果
+        if row is None:
+            raise ResourceNotFoundError("资料不存在或无权访问")
+
+        if row.file_id != file_id:
+            raise ResourceChangedError("资料已更换，请重新选择")
+
+        if row.category != category:
+            raise ValueError("资料分类不匹配")
+
+        # 6. 获取资料显示名称
+        name = (row.name or "").strip() or row.filename
+
+        return row.file_id, name

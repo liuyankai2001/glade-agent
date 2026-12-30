@@ -1,21 +1,24 @@
-import type { Attachment, Draft, Project, ProjectFiles, ProjectSlot, Resource } from "../types/workspace";
+import type { Attachment, Draft, Project, ProjectFiles, ProjectSlot, ProjectSummary, Resource } from "../types/workspace";
 
 export type WorkspaceState = {
   activeProject: string | null;
-  projects: Project[];
+  projectIds: string[];
+  projectsById: Map<string, Project>;
   resources: Resource[];
   drafts: Record<string, Draft>;
 };
 
 export const initialState: WorkspaceState = {
   activeProject: null,
-  projects: [],
+  projectIds: [],
+  projectsById: new Map(),
   resources: [],
   drafts: {},
 };
 
 export type Action =
-  | { type: "create"; id: string; name: string; files: ProjectFiles }
+  | { type: "project-page"; items: ProjectSummary[]; append: boolean }
+  | { type: "create"; project: ProjectSummary; files: ProjectFiles }
   | { type: "open"; projectId: string; conversationId?: string | null }
   | { type: "change-file"; slot: ProjectSlot; attachment: Attachment }
   | { type: "draft"; draft: Draft }
@@ -24,7 +27,11 @@ export type Action =
   | { type: "delete-resource"; id: string };
 
 export function activeProject(state: WorkspaceState) {
-  return state.projects.find((project) => project.id === state.activeProject);
+  return state.activeProject ? state.projectsById.get(state.activeProject) : undefined;
+}
+
+export function listedProjects(state: WorkspaceState) {
+  return state.projectIds.map((id) => state.projectsById.get(id)!);
 }
 
 // Each project also has an unsent, unnamed conversation with its own draft.
@@ -36,20 +43,33 @@ function updateProject(state: WorkspaceState, project: Project): WorkspaceState 
   return {
     ...state,
     activeProject: project.id,
-    projects: state.projects.map((item) => item.id === project.id ? project : item),
+    projectsById: new Map(state.projectsById).set(project.id, project),
   };
 }
 
 export function workspaceReducer(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
+    case "project-page": {
+      // 刷新第一页时只重置列表顺序，已打开项目的会话和文件仍留在本页。
+      const ids = new Set(action.append ? state.projectIds : []);
+      const projectsById = new Map(state.projectsById);
+      for (const item of action.items) {
+        ids.add(item.id);
+        const previous = projectsById.get(item.id);
+        projectsById.set(item.id, previous ? { ...previous, ...item } : {
+          ...item, files: null, activeConversation: null, conversations: [],
+        });
+      }
+      return { ...state, projectIds: [...ids], projectsById };
+    }
     case "create": {
       const project: Project = {
-        id: action.id, name: action.name, files: action.files, activeConversation: null, conversations: [],
+        ...action.project, files: action.files, activeConversation: null, conversations: [],
       };
-      return { ...state, activeProject: project.id, projects: [project, ...state.projects] };
+      return { ...updateProject(state, project), projectIds: [...new Set([project.id, ...state.projectIds])] };
     }
     case "open": {
-      const project = state.projects.find((item) => item.id === action.projectId);
+      const project = state.projectsById.get(action.projectId);
       if (!project) return state;
       const { conversationId } = action;
       if (conversationId === undefined) return { ...state, activeProject: project.id };
@@ -70,6 +90,7 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
   const project = activeProject(state);
   if (!project) return state;
   if (action.type === "change-file") {
+    if (!project.files) return state;
     return updateProject(state, {
       ...project, files: { ...project.files, [action.slot]: action.attachment },
     });

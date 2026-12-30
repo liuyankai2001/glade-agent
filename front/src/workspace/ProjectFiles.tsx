@@ -1,5 +1,5 @@
 import { Activity, ArrowUpRight, Box, Check, ClipboardList, FlaskConical, Info, Library, Pencil, Replace } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { AuthClient } from "../authClient";
 import { Dialog } from "../components/Dialog";
@@ -8,8 +8,11 @@ import { GemBuildDialog } from "../library/GemBuildDialog";
 import { TaskDrawer } from "../tasks/TaskPage";
 import {
   attachmentFilename, categories, projectSlots, snapshot,
-  type Attachment, type Project, type ProjectFiles, type ProjectSlot,
+  type Attachment, type Project, type ProjectFiles, type ProjectSlot, type ProjectSummary,
 } from "../types/workspace";
+import { createProject } from "./projects";
+
+const defaultName = "默认项目名称";
 
 type FileFieldsProps = {
   files: Partial<ProjectFiles>;
@@ -87,19 +90,41 @@ function SubmittedTask({ id, apiFetch }: { id: string; apiFetch: AuthClient["api
   );
 }
 
-export function NewProjectDialog({ apiFetch, defaultName, initialGem, onCreate, onClose }: {
+export function NewProjectDialog({ apiFetch, initialGem, onCreate, onClose }: {
   apiFetch: AuthClient["apiFetch"];
-  defaultName: string;
   initialGem?: Attachment;
-  onCreate: (name: string, files: ProjectFiles) => void;
+  onCreate: (project: ProjectSummary, files: ProjectFiles) => void;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(defaultName);
+  const [name, setName] = useState("");
   const [editing, setEditing] = useState(false);
   const [files, setFiles] = useState<Partial<ProjectFiles>>({ gem: initialGem });
   const [building, setBuilding] = useState(false);
   const [taskId, setTaskId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
   const { gem, medium } = files;
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function submit() {
+    if (!gem || !medium || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setSubmitting(true);
+    setError("");
+    const selected = { gem, medium };
+    try {
+      const project = await createProject(apiFetch, name, selected, controller.signal);
+      if (!controller.signal.aborted) onCreate(project, selected);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "创建项目失败，请重试。");
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setSubmitting(false);
+    }
+  }
 
   if (building) {
     return <GemBuildDialog apiFetch={apiFetch} projectName={name.trim() || defaultName}
@@ -107,33 +132,35 @@ export function NewProjectDialog({ apiFetch, defaultName, initialGem, onCreate, 
   }
 
   return (
-    <Dialog title="新建项目" onClose={onClose}>
-      <div className="ws-row ws-name">
-        <span>项目名称</span>
-        {editing ? (
-          <>
-            <input className="ws-input" autoFocus aria-label="项目名称" maxLength={40} value={name}
-              placeholder={defaultName} onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (!event.nativeEvent.isComposing && event.key === "Enter") setEditing(false);
-              }} />
-            <button className="ws-icon" onClick={() => setEditing(false)} aria-label="完成改名"><Check /></button>
-          </>
-        ) : (
-          <button className="ws-edit-name" aria-label="修改项目名称" onClick={() => setEditing(true)}>
-            <span className="ws-cut">{name.trim() || defaultName}</span><Pencil />
-          </button>
-        )}
-      </div>
-      <FileFields files={files} apiFetch={apiFetch} onBuild={() => setBuilding(true)}
-        onChange={(slot, item) => setFiles((old) => ({ ...old, [slot]: item }))} />
+    <Dialog title="新建项目" onClose={onClose} busy={submitting}>
+      <fieldset className="ws-project-fields" disabled={submitting}>
+        <div className="ws-row ws-name">
+          <span>项目名称</span>
+          {editing ? (
+            <>
+              <input className="ws-input" autoFocus aria-label="项目名称" maxLength={40} value={name}
+                placeholder={defaultName} onChange={(event) => { setName(event.target.value); setError(""); }}
+                onKeyDown={(event) => {
+                  if (!event.nativeEvent.isComposing && event.key === "Enter") setEditing(false);
+                }} />
+              <button className="ws-icon" onClick={() => setEditing(false)} aria-label="完成改名"><Check /></button>
+            </>
+          ) : (
+            <button className="ws-edit-name" aria-label="修改项目名称" onClick={() => setEditing(true)}>
+              <span className="ws-cut">{name.trim() || defaultName}</span><Pencil />
+            </button>
+          )}
+        </div>
+        <FileFields files={files} apiFetch={apiFetch} onBuild={() => setBuilding(true)}
+          onChange={(slot, item) => { setFiles((old) => ({ ...old, [slot]: item })); setError(""); }} />
+      </fieldset>
       {taskId ? <SubmittedTask id={taskId} apiFetch={apiFetch} /> :
-        <p className="ws-hint ws-row"><Info />创建后可在「项目资料」中分别更换。</p>}
+        <p className="ws-hint ws-row"><Info />本地上传的文件仅保存到项目，不会加入个人资料库。</p>}
+      {error && <p className="ws-error" role="alert">{error}</p>}
       <footer className="ws-actions">
-        <button className="ws-outline" onClick={onClose}>取消</button>
-        <button className="ws-primary" disabled={!gem || !medium}
-          onClick={() => { if (gem && medium) onCreate(name.trim() || defaultName, { gem, medium }); }}>
-          创建项目
+        <button className="ws-outline" disabled={submitting} onClick={onClose}>取消</button>
+        <button className="ws-primary" disabled={!gem || !medium || submitting} onClick={submit}>
+          {submitting ? "创建中…" : "创建项目"}
         </button>
       </footer>
     </Dialog>
@@ -163,8 +190,14 @@ export function ProjectDrawer({ apiFetch, project, panel, onChange, onClose }: {
       {panel === "files" ? (
         <>
           <h3>项目文件</h3>
-          <p className="ws-hint">项目内会话共享，更换只影响当前项目。</p>
-          <FileFields files={project.files} apiFetch={apiFetch} onChange={onChange} onBuild={() => setBuilding(true)} />
+          {project.files ? (
+            <>
+              <p className="ws-hint">更换仅在当前页面生效，不会修改已保存的项目资料。</p>
+              <FileFields files={project.files} apiFetch={apiFetch} onChange={onChange} onBuild={() => setBuilding(true)} />
+            </>
+          ) : (
+            <p className="ws-hint">项目已保存，暂时无法查看已保存的 GEM 模型和培养基。</p>
+          )}
           {taskId && <SubmittedTask id={taskId} apiFetch={apiFetch} />}
         </>
       ) : (

@@ -7,10 +7,16 @@ import type { Project } from "../types/workspace";
 
 export type Navigate = (projectId: string, conversationId?: string | null) => void;
 
-export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onCreate, onSearch, onLibrary, onTasks }: {
+export function Sidebar({
+  projects, current, expanded, loading, error, hasMore, onLoad, onToggle, onNavigate, onCreate, onSearch, onLibrary, onTasks,
+}: {
   projects: Project[];
   current: string | null;
   expanded: Set<string>;
+  loading: boolean;
+  error: string;
+  hasMore: boolean;
+  onLoad: () => void;
   onToggle: (id: string) => void;
   onNavigate: Navigate;
   onCreate: () => void;
@@ -25,7 +31,7 @@ export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onC
       <button className="ws-nav-link" onClick={onLibrary}><Library />资料库</button>
       <button className="ws-nav-link" onClick={onTasks}><ListChecks />我的任务</button>
       <h2 className="ws-nav-title">我的项目</h2>
-      {!projects.length && <p className="ws-nav-empty">暂无项目</p>}
+      {!projects.length && !loading && !error && <p className="ws-nav-empty">暂无项目</p>}
       {projects.map((project) => {
         const { id, name, conversations, activeConversation } = project;
         const open = expanded.has(id);
@@ -59,6 +65,12 @@ export function Sidebar({ projects, current, expanded, onToggle, onNavigate, onC
           </div>
         );
       })}
+      {loading ? <p className="ws-nav-empty" role="status">正在加载项目…</p> : error ? (
+        <div className="ws-project-error">
+          <p role="alert">{error}</p>
+          <button type="button" onClick={onLoad}>重试</button>
+        </div>
+      ) : hasMore && <button type="button" className="ws-more-projects" onClick={onLoad}>加载更多项目</button>}
     </>
   );
 }

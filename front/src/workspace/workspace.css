@@ -101,6 +101,8 @@
 .ws-nav button[aria-current=page] { font-weight: 600; }
 .ws-nav .ws-nav-title { color: var(--muted); font-size: 12px; font-weight: 400; margin: 21px 10px 7px; }
 .ws-nav .ws-nav-empty { color: var(--muted); padding: 7px 10px; font-size: 13px; }
+.ws-project-error p { color: var(--error-text); font-size: 13px; margin: 6px 10px; }
+.ws-nav .ws-more-projects, .ws-nav .ws-project-error button { color: var(--accent); font-size: 13px; }
 .ws-tree > .ws-row { gap: 0; }
 .ws-tree .ws-fold, .ws-tree .ws-icon { width: 30px; padding: 0; color: var(--muted); justify-content: center; }
 .ws-tree .ws-fold { flex: none; width: 23px; }
@@ -292,6 +294,7 @@
 .glade .ws-pick { width: 100%; padding: 9px 7px; gap: 11px; justify-content: flex-start; min-height: 46px; }
 .ws-pick svg { color: var(--muted); }
 .ws-pick > svg:last-child { margin-left: auto; }
+.ws-project-fields { padding: 0; margin: 0; border: 0; min-width: 0; }
 .ws-name { margin-bottom: 16px; font-size: 13px; }
 .ws-name > span { flex: none; color: var(--muted); }
 .ws-name .ws-edit-name { padding: 5px; font-size: 14px; }

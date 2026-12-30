@@ -114,10 +114,15 @@ export type ProjectFiles = Record<ProjectSlot, Attachment>;
 export type Draft = { text: string; attachments: Attachment[] };
 export type Message = Draft & { id: string };
 export type Conversation = { id: string; title: string; messages: Message[] };
-export type Project = {
+export type ProjectSummary = {
   id: string;
   name: string;
-  files: ProjectFiles;
+  createdAt: string;
+  updatedAt: string;
+};
+export type Project = ProjectSummary & {
+  // 列表只有项目摘要，当前页面创建的项目还持有用户选择的文件。
+  files: ProjectFiles | null;
   activeConversation: string | null;
   conversations: Conversation[];
 };

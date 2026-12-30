@@ -1,7 +1,7 @@
 from fastapi import UploadFile
 from pydantic import BaseModel, Field, EmailStr, ConfigDict
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from src.app.models.enums import ResourceCategory, ResourceSource, TaskSource, TaskType, TaskStatus
 from src.app.models.enums import ResourceCategory
@@ -125,6 +125,28 @@ class CopyResourceRequest(BaseModel):
     file_id: int = Field(gt=0)
 
 
+class ResourceRef(BaseModel, extra="forbid"):
+    """资料库文件引用"""
+
+    kind: Literal["resource"]
+    resource_id: int = Field(gt=0, le=2147483647)
+    file_id: int = Field(gt=0, le=2147483647)
+
+
+class LocalRef(BaseModel, extra="forbid"):
+    """本地上传文件引用"""
+
+    kind: Literal["local"]
+    file_index: int = Field(ge=0, strict=True)
+
+
+# 一个文件可以来自资料库，也可以来自本地
+FileRef = Annotated[
+    ResourceRef | LocalRef,
+    Field(discriminator="kind"),
+]
+
+
 class GemBuildTaskPayload(BaseModel):
     """GEM 模型构建任务的创建参数"""
 
@@ -206,3 +228,29 @@ class ListProjectsResponse(CommonResponse):
     """获取项目列表响应"""
 
     data: ProjectListData
+
+
+class CreateProjectRequest(
+    BaseModel,
+    extra="forbid",
+    str_strip_whitespace=True,
+):
+    """创建项目请求"""
+
+    name: str = Field(default="", max_length=40)
+
+    # GEM 模型
+    gem_resource_id: int | None = Field(default=None, gt=0, le=2147483647)
+    gem_file_id: int | None = Field(default=None, gt=0, le=2147483647)
+    gem_file: UploadFile | None = None
+
+    # 培养基
+    medium_resource_id: int | None = Field(default=None, gt=0, le=2147483647)
+    medium_file_id: int | None = Field(default=None, gt=0, le=2147483647)
+    medium_file: UploadFile | None = None
+
+
+class CreateProjectResponse(CommonResponse):
+    """创建项目响应"""
+
+    data: ProjectSummary

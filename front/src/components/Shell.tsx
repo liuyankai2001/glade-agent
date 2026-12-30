@@ -80,7 +80,7 @@ export function Shell({ account, navigation, breadcrumb, actions, footerNote, ch
         </header>
         {logoutFailed && <p className="ws-error" role="alert">退出登录失败，请重试。</p>}
         {children}
-        <p className="ws-memory">{footerNote ?? "当前项目和对话仅保留在本页，刷新或退出后清空。"}</p>
+        <p className="ws-memory">{footerNote ?? "项目保存在你的账号下，对话和草稿仅保留在本页。"}</p>
       </main>
     </div>
   );
