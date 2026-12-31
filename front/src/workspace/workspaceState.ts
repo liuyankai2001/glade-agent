@@ -71,15 +71,9 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
     case "change-file": {
       const project = activeProject(state);
       if (project?.id !== action.detail.id) return state;
-      const timeChange = Date.parse(action.detail.updatedAt) - Date.parse(project.updatedAt);
-      // 迟到的详情只能补齐尚未加载的文件，不能覆盖已经保存的资料。
-      if (timeChange < 0 && project.detailLoaded) return state;
-      const data = timeChange < 0 ? { files: action.detail.files } : action.detail;
-      const next = updateProject(state, { ...project, ...data, detailLoaded: true });
-      if (action.type === "change-file" && timeChange > 0) {
-        next.projectIds = [project.id, ...state.projectIds.filter((id) => id !== project.id)];
-      }
-      return next;
+      // 详情只补齐尚未加载的文件，避免迟到的响应覆盖新名称或已更换的资料。
+      if (action.type === "project-detail" && project.detailLoaded) return state;
+      return updateProject(state, { ...project, files: action.detail.files, detailLoaded: true });
     }
     case "create": {
       // 创建接口只返回摘要，本地选择还没有服务端分配的文件 ID。
@@ -95,8 +89,6 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
       return {
         ...state,
         projectsById: new Map(state.projectsById).set(id, { ...previous, ...action.project }),
-        projectIds: previous.name === action.project.name
-          ? state.projectIds : [id, ...state.projectIds.filter((item) => item !== id)],
       };
     }
     case "delete-project": {

@@ -12,7 +12,7 @@ function attachment(name, content = name) {
 }
 
 function summary(id, name = "同名项目") {
-  return { id, name, createdAt: "2026-12-29T01:00:00Z", updatedAt: "2026-12-29T01:00:00Z" };
+  return { id, name, createdAt: "2026-12-29T01:00:00Z" };
 }
 
 function create(id, source = attachment("first.txt")) {
@@ -31,7 +31,7 @@ function replaceGem(state, filename) {
   return workspaceReducer(state, {
     type: "change-file",
     detail: {
-      ...summary(id, name), updatedAt: "2026-12-30T02:00:00Z",
+      ...summary(id, name),
       files: { gem: projectFile(103, filename), medium: projectFile(files.medium.fileId ?? 102, files.medium.name) },
     },
   });
@@ -82,18 +82,18 @@ test("删除当前项目回到欢迎页，迟到的详情不能恢复已删除�
   assert.deepEqual(listedProjects(empty), []);
 });
 
-test("重命名其他项目只移动目标 ID，保留当前项目、会话、文件与草稿", () => {
+test("重命名其他项目保留列表顺序、当前项目、会话、文件与草稿", () => {
   const state = reduce(
     create("a"), draft("A 的会话"), { type: "send", id: "c1" }, draft("草稿 A"),
     create("b"), draft("B 的草稿"),
   );
   const previous = state.projectsById.get("a");
-  const project = { ...summary("a", "改名后"), updatedAt: "2026-12-30T01:00:00Z" };
+  const project = summary("a", "改名后");
   const next = workspaceReducer(state, { type: "rename", project });
-  assert.deepEqual(listedProjects(next).map((item) => item.name), ["改名后", "同名项目"]);
+  assert.deepEqual(next.projectIds, ["b", "a"]);
+  assert.deepEqual(listedProjects(next).map((item) => item.name), ["同名项目", "改名后"]);
   assert.equal(activeProject(next), activeProject(state));
   const renamed = next.projectsById.get("a");
-  assert.equal(renamed.updatedAt, project.updatedAt);
   assert.equal(renamed.files, previous.files);
   assert.equal(renamed.conversations, previous.conversations);
   assert.equal(renamed.activeConversation, "c1");
@@ -102,19 +102,30 @@ test("重命名其他项目只移动目标 ID，保留当前项目、会话、�
   assert.equal(previous.name, "同名项目");
 });
 
+test("新建项目排在最前，向旧项目发送消息只调整会话顺序", () => {
+  const state = reduce(
+    create("9"), draft("会话一"), { type: "send", id: "c1" },
+    { type: "open", projectId: "9", conversationId: null }, draft("会话二"), { type: "send", id: "c2" },
+    create("10"), { type: "open", projectId: "9", conversationId: "c1" },
+    draft("继续会话一"), { type: "send", id: "m3" },
+  );
+  assert.deepEqual(state.projectIds, ["10", "9"]);
+  assert.deepEqual(activeProject(state).conversations.map((chat) => chat.id), ["c1", "c2"]);
+});
+
 test("提交原名不改变项目顺序，允许不同项目重名", () => {
   const state = reduce({ type: "project-page", append: false, items: [summary("a", "重名"), summary("b")] });
   const unchanged = workspaceReducer(state, { type: "rename", project: summary("b") });
   assert.deepEqual(unchanged.projectIds, ["a", "b"]);
   const renamed = workspaceReducer(unchanged, { type: "rename", project: summary("b", "重名") });
-  assert.deepEqual(renamed.projectIds, ["b", "a"]);
+  assert.deepEqual(renamed.projectIds, ["a", "b"]);
   assert.deepEqual(listedProjects(renamed).map((item) => item.name), ["重名", "重名"]);
   assert.equal(renamed.activeProject, null);
 });
 
-test("迟到的详情可以补全文件，但不能覆盖最新的项目名称和更新时间", () => {
+test("迟到的详情可以补全文件，但不能覆盖最新的项目名称", () => {
   const previous = summary("a", "旧名称");
-  const renamed = { ...previous, name: "新名称", updatedAt: "2026-12-30T01:00:00Z" };
+  const renamed = { ...previous, name: "新名称" };
   const file = { kind: "project_file", fileId: 11, name: "模型", filename: "a.json", sizeBytes: 23 };
   const files = { gem: file, medium: { ...file, fileId: 12 } };
   const state = reduce(
@@ -122,7 +133,6 @@ test("迟到的详情可以补全文件，但不能覆盖最新的项目名称�
     { type: "rename", project: renamed }, { type: "project-detail", detail: { ...previous, files } },
   );
   assert.equal(activeProject(state).name, renamed.name);
-  assert.equal(activeProject(state).updatedAt, renamed.updatedAt);
   assert.equal(activeProject(state).files, files);
   assert.equal(activeProject(state).detailLoaded, true);
 });
@@ -380,7 +390,7 @@ test("新项目仍需获取服务端文件 ID，更换后已引用的文件保�
   assert.deepEqual(changed.drafts[draftKey(project)].attachments, [gem]);
 });
 
-test("更换资料以服务端详情更新缓存和排序，保留会话和原附件，忽略迟到的旧详情", () => {
+test("更换资料保留项目排序、会话和原附件，忽略迟到的旧详情", () => {
   const files = { gem: projectFile(11, "a.json"), medium: projectFile(12, "b.json") };
   const detail = { ...summary("a"), files };
   const state = reduce(
@@ -388,16 +398,15 @@ test("更换资料以服务端详情更新缓存和排序，保留会话和原�
     { type: "open", projectId: "a" }, { type: "project-detail", detail },
     draft("原消息", [snapshot(files.medium)]), { type: "send", id: "c1" }, draft("未发送"),
   );
-  const repeated = workspaceReducer(state, { type: "change-file", detail: { ...detail, updatedAt: "2026-12-29T09:00:00+08:00" } });
+  const repeated = workspaceReducer(state, { type: "change-file", detail });
   assert.deepEqual(repeated.projectIds, ["b", "a"]);
   const update = {
-    ...detail, updatedAt: "2026-12-30T01:00:00Z",
+    ...detail,
     files: { gem: files.gem, medium: projectFile(13, "new.json") },
   };
   const changed = workspaceReducer(repeated, { type: "change-file", detail: update });
-  assert.deepEqual(changed.projectIds, ["a", "b"]);
+  assert.deepEqual(changed.projectIds, ["b", "a"]);
   const active = activeProject(changed);
-  assert.equal(active.updatedAt, update.updatedAt);
   assert.deepEqual(active.files, update.files);
   assert.equal(active.detailLoaded, true);
   assert.equal(active.activeConversation, "c1");

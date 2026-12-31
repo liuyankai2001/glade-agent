@@ -1,10 +1,8 @@
-from base64 import b64decode, urlsafe_b64encode
+import re
 from pathlib import PureWindowsPath
-from typing import Self
 
 from fastapi import UploadFile
-from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import and_, or_, select, tuple_, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -33,35 +31,6 @@ class InvalidProjectCursor(ValueError):
     """项目列表游标无效。"""
 
 
-class _ProjectCursor(BaseModel):
-    """上一页最后一个项目的排序位置。"""
-
-    updated_at: AwareDatetime
-    id: int = Field(gt=0, le=2**63 - 1)
-
-    def encode(self) -> str:
-        """生成游标字符串"""
-
-        raw = self.model_dump_json().encode()
-        return urlsafe_b64encode(raw).decode()
-
-    @classmethod
-    def decode(cls, cursor: str) -> Self:
-        """解析游标字符串"""
-
-        try:
-            raw = b64decode(
-                cursor,
-                altchars=b"-_",
-                validate=True,
-            )
-
-            return cls.model_validate_json(raw, strict=True)
-
-        except ValueError as exc:
-            raise InvalidProjectCursor("项目列表游标无效") from exc
-
-
 class ProjectService:
 
     def __init__(self, session: AsyncSession):
@@ -80,26 +49,20 @@ class ProjectService:
             Project.id,
             Project.name,
             Project.created_at,
-            Project.updated_at,
         ).where(
             Project.owner_id == owner_id,
             Project.is_deleted.is_(False),
         )
 
-        # 2. 添加游标查询条件
+        # 2. 游标是上一页最后一个项目的十进制 BIGINT 主键。
         if cursor is not None:
-            pos = _ProjectCursor.decode(cursor)
-
-            stmt = stmt.where(
-                tuple_(Project.updated_at, Project.id)
-                < (pos.updated_at, pos.id)
-            )
+            cursor_id = int(cursor) if re.fullmatch(r"[1-9][0-9]{0,18}", cursor) else 0
+            if not 0 < cursor_id <= 2**63 - 1:
+                raise InvalidProjectCursor("项目列表游标无效")
+            stmt = stmt.where(Project.id < cursor_id)
 
         # 3. 添加排序和查询数量
-        stmt = stmt.order_by(
-            Project.updated_at.desc(),
-            Project.id.desc(),
-        ).limit(limit + 1)
+        stmt = stmt.order_by(Project.id.desc()).limit(limit + 1)
 
         # 4. 执行数据库查询
         async with self._session.begin():
@@ -111,12 +74,7 @@ class ProjectService:
 
         if len(rows) > limit:
             rows = rows[:limit]
-            last = rows[-1]
-
-            next_cursor = _ProjectCursor(
-                updated_at=last.updated_at,
-                id=last.id,
-            ).encode()
+            next_cursor = str(rows[-1].id)
 
         # 6. 组装项目摘要
         items = [
@@ -124,7 +82,6 @@ class ProjectService:
                 id=str(row.id),
                 name=row.name,
                 created_at=row.created_at,
-                updated_at=row.updated_at,
             )
             for row in rows
         ]
@@ -160,7 +117,6 @@ class ProjectService:
                 Project.id,
                 Project.name,
                 Project.created_at,
-                Project.updated_at,
                 Project.gem_file_id,
                 Project.gem_name,
                 gem_file.filename.label("gem_filename"),
@@ -189,7 +145,6 @@ class ProjectService:
             id=str(row.id),
             name=row.name,
             created_at=row.created_at,
-            updated_at=row.updated_at,
             gem=ProjectFileSummary(
                 file_id=row.gem_file_id,
                 name=row.gem_name,
@@ -250,7 +205,6 @@ class ProjectService:
                 id=str(project.id),
                 name=project.name,
                 created_at=project.created_at,
-                updated_at=project.updated_at,
             )
 
         # 6. 返回项目摘要
@@ -279,16 +233,12 @@ class ProjectService:
             if project is None:
                 return None
 
-            # 名称变化时由 ORM 自动更新 updated_at，原名提交不改变排序。
-            if project.name != name:
-                project.name = name
-                await self._session.flush()
+            project.name = name
 
             return ProjectSummary(
                 id=str(project.id),
                 name=project.name,
                 created_at=project.created_at,
-                updated_at=project.updated_at,
             )
 
     async def change_project_file(
@@ -328,7 +278,6 @@ class ProjectService:
             else:
                 project.medium_file_id, project.medium_name = file_id, name
 
-            # 两个字段的值都未变化时，ORM 不会发出 UPDATE，updated_at 保持原值。
             await self._session.flush()
             return await self._get_project_detail(owner_id, project_id)
 

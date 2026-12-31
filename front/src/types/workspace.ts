@@ -127,7 +127,6 @@ export type ProjectSummary = {
   id: string;
   name: string;
   createdAt: string;
-  updatedAt: string;
 };
 export type ProjectDetail = ProjectSummary & {
   files: Record<ProjectSlot, ProjectFileSummary>;

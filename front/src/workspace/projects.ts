@@ -16,10 +16,10 @@ const operations = {
 
 function readSummary(row: Record<string, unknown>, error: string): ProjectSummary {
   if (!row || typeof row.id !== "string" || !row.id || typeof row.name !== "string"
-    || typeof row.created_at !== "string" || typeof row.updated_at !== "string") {
+    || typeof row.created_at !== "string") {
     throw new Error(error);
   }
-  return { id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: row.id, name: row.name, createdAt: row.created_at };
 }
 
 async function request(apiFetch: ApiFetch, path: string, init: RequestInit, action: keyof typeof operations) {

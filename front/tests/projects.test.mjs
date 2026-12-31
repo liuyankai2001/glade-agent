@@ -5,7 +5,7 @@ import { changeProjectFile, createProject, deleteProject, getProject, listProjec
 
 const row = {
   id: "9007199254740993", name: "默认项目名称",
-  created_at: "2026-12-29T01:00:00Z", updated_at: "2026-12-29T09:00:00+08:00",
+  created_at: "2026-12-29T01:00:00Z",
 };
 const ok = (data, status = 200) => Response.json({ status_code: status, data }, { status });
 const gem = { id: 21, fileId: 101, source: "personal" };
@@ -109,7 +109,7 @@ test("更换失败、响应不完整或请求已取消时不能更新项目资�
 
 test("重命名按项目 ID 发送 PATCH，只提交去掉首尾空白的名称，使用服务端摘要", async (t) => {
   let request;
-  const updated = { ...row, name: "项目 A", updated_at: "2026-12-30T05:20:00Z" };
+  const updated = { ...row, name: "项目 A" };
   t.mock.method(globalThis, "fetch", async (path, init) => {
     request = new Request(new URL(path, "https://example.test"), init);
     return ok(updated);
@@ -121,7 +121,7 @@ test("重命名按项目 ID 发送 PATCH，只提交去掉首尾空白的名称�
   assert.equal(request.headers.get("Authorization"), "Bearer test-token");
   assert.equal(request.headers.get("Content-Type"), "application/json");
   assert.deepEqual(await request.json(), { name: "项目 A" });
-  assert.deepEqual(result, { id: row.id, name: updated.name, createdAt: row.created_at, updatedAt: updated.updated_at });
+  assert.deepEqual(result, { id: row.id, name: updated.name, createdAt: row.created_at });
 });
 
 test("重命名失败时显示对应原因，不接受错误项目的响应", async () => {
@@ -154,7 +154,7 @@ test("按项目 ID 获取两份文件摘要，不依赖原资料库记录", asyn
   assert.equal(request.url, "https://example.test/api/projects/" + row.id);
   assert.equal(request.headers.get("Authorization"), "Bearer test-token");
   assert.deepEqual(project, {
-    id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at,
+    id: row.id, name: row.name, createdAt: row.created_at,
     files: {
       gem: { kind: "project_file", fileId: 101, name: "模型", filename: "a.json", sizeBytes: 1011 },
       medium: { kind: "project_file", fileId: 102, name: "培养基", filename: "b.json", sizeBytes: 520 },
@@ -184,8 +184,8 @@ test("切换项目取消详情请求后丢弃迟到的响应", async () => {
   await assert.rejects(pending, { name: "AbortError" });
 });
 
-test("登录后请求 30 条项目摘要，下一页原样传回游标，保留大整数 ID", async (t) => {
-  const cursor = "last/page+=&";
+test("登录后请求 30 条项目摘要，用末条项目 ID 作为下一页游标，保留大整数精度", async (t) => {
+  const cursor = row.id;
   const paths = [];
   t.mock.method(globalThis, "fetch", async (path, init) => {
     paths.push(new URL(path, "https://example.test"));
@@ -197,8 +197,8 @@ test("登录后请求 30 条项目摘要，下一页原样传回游标，保留�
   const page = await listProjects(apiFetch);
   assert.equal(paths[0].pathname, "/api/projects");
   assert.deepEqual(Object.fromEntries(paths[0].searchParams), { limit: "30" });
-  assert.equal(page.items[0].id, row.id);
-  assert.equal(page.items[0].updatedAt, row.updated_at);
+  assert.deepEqual(page.items[0], { id: row.id, name: row.name, createdAt: row.created_at });
+  assert.equal(page.nextCursor, row.id);
   assert.deepEqual(await listProjects(apiFetch, page.nextCursor), { items: [], nextCursor: null });
   assert.deepEqual(Object.fromEntries(paths[1].searchParams), { limit: "30", cursor });
 });

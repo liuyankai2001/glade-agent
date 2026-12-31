@@ -65,14 +65,6 @@ class Project(Base):
         server_default=func.now(),
     )
 
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=get_utcnow,
-        server_default=func.now(),
-        onupdate=get_utcnow,
-    )
-
     # 逻辑删除
     is_deleted: Mapped[bool] = mapped_column(
         Boolean,
@@ -84,9 +76,8 @@ class Project(Base):
     # 项目列表联合索引
     __table_args__ = (
         Index(
-            "ix_projects_owner_updated_id",
+            "ix_projects_owner_id",
             owner_id,
-            updated_at.desc(),
             id.desc(),
             postgresql_where=is_deleted.is_(False),
         ),
